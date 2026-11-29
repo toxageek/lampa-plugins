@@ -4600,9 +4600,10 @@
         var candidateIdx = 0;
         var netVideos = new Lampa.Reguest();
 
-        var START_OFFSET = 7;
+        var START_OFFSET = 5;
         var END_CUTOFF = 7;
         var MAX_TRIES = 6;
+        var HUD_HIDE_DELAY_MS = 4500;
 
         function getBgEl() {
             return $activityRoot.find('.full-start__background');
@@ -4704,6 +4705,19 @@
             }
         }
 
+        function scheduleReveal(delayMs) {
+            clearTimeout(showTimer);
+            showTimer = setTimeout(function () {
+                if (destroyed || finished || !isStillActiveAndTop()) {
+                    pauseForScroll();
+                    return;
+                }
+                if ($layer) $layer.removeClass('tv-bg-trailer--paused').addClass('tv-bg-trailer--visible');
+                getBgEl().addClass('tv-bg--hidden');
+                notifyVisible(true);
+            }, delayMs);
+        }
+
         function handlePlayingState() {
             isPlaying = true;
             clearTimeout(watchdogTimer);
@@ -4714,16 +4728,10 @@
                 return;
             }
 
-            clearTimeout(showTimer);
-            showTimer = setTimeout(function () {
-                if (!isStillActiveAndTop()) {
-                    pauseForScroll();
-                    return;
-                }
-                if ($layer) $layer.removeClass('tv-bg-trailer--paused').addClass('tv-bg-trailer--visible');
-                getBgEl().addClass('tv-bg--hidden');
-                notifyVisible(true);
-            }, 450);
+            if (!isVisiblyShown) {
+                // Ждём, пока YouTube сам скроет центральную иконку паузы/воспроизведения (~4.5с), и только потом проявляем видео
+                scheduleReveal(HUD_HIDE_DELAY_MS);
+            }
         }
 
         function onBridgeMessage(ev) {
@@ -4774,6 +4782,7 @@
                     if (!seekAdjusted && duration > START_OFFSET + END_CUTOFF + 6 && current < 2) {
                         seekAdjusted = true;
                         postToBridge('seekTo', { time: START_OFFSET });
+                        if (!isVisiblyShown) scheduleReveal(HUD_HIDE_DELAY_MS);
                     }
                     if (duration > END_CUTOFF + 8 && (duration - current) <= END_CUTOFF) {
                         stopAndRestorePoster(true);
@@ -4911,7 +4920,7 @@
                 if (destroyed || !list || !list.length) return;
                 candidates = list;
                 candidateIdx = 0;
-                startTimer = setTimeout(tryNextCandidate, 1200);
+                startTimer = setTimeout(tryNextCandidate, 400);
             });
         };
 
