@@ -949,6 +949,30 @@
             uk: 'Дуже великі',
             en: 'Extra large',
             be: 'Вельмі вялікія'
+        },
+        tv_home_rows_mode_title: {
+            ru: 'Тип рядов',
+            uk: 'Тип рядів',
+            en: 'Rows style',
+            be: 'Тып радоў'
+        },
+        tv_home_rows_mode_descr: {
+            ru: 'Стандартный — Hero только на первом ряду; Расширенный — вид Netflix для всех рядов',
+            uk: 'Стандартний — Hero лише на першому ряді; Розширений — вигляд Netflix для всіх рядів',
+            en: 'Standard — Hero on first row only; Extended — Netflix Hero layout for all rows',
+            be: 'Стандартны — Hero толькі на першым радзе; Пашыраны — выгляд Netflix для ўсіх радоў'
+        },
+        tv_home_rows_mode_standard: {
+            ru: 'Стандартный',
+            uk: 'Стандартний',
+            en: 'Standard',
+            be: 'Стандартны'
+        },
+        tv_home_rows_mode_extended: {
+            ru: 'Расширенный (Netflix)',
+            uk: 'Розширений (Netflix)',
+            en: 'Extended (Netflix)',
+            be: 'Пашыраны (Netflix)'
         }
     };
 
@@ -10058,6 +10082,15 @@
             return 'default';
         }
 
+        function getRowsMode() {
+            var val = String(Lampa.Storage.get(HS_PREFIX + 'rows_mode', 'standard') || 'standard');
+            return val === 'extended' ? 'extended' : 'standard';
+        }
+
+        function isExtendedRowsMode() {
+            return getRowsMode() === 'extended';
+        }
+
         function applyCardSizeClass($target) {
             var size = getCardSize();
             var $body = $('body');
@@ -10487,6 +10520,24 @@
             Lampa.SettingsApi.addParam({
                 component: SUB_COMPONENT,
                 param: {
+                    name: HS_PREFIX + 'rows_mode',
+                    type: 'select',
+                    values: {
+                        standard: t('tv_home_rows_mode_standard'),
+                        extended: t('tv_home_rows_mode_extended')
+                    },
+                    'default': 'standard'
+                },
+                field: {
+                    name: t('tv_home_rows_mode_title'),
+                    description: t('tv_home_rows_mode_descr')
+                },
+                onChange: markHomeSettingsDirty
+            });
+
+            Lampa.SettingsApi.addParam({
+                component: SUB_COMPONENT,
+                param: {
                     name: HS_PREFIX + 'order_editor',
                     type: 'button'
                 },
@@ -10577,6 +10628,8 @@
             isHomeEnabled: isHomeEnabled,
             isHeroCarouselEnabled: isHeroCarouselEnabled,
             getCardSize: getCardSize,
+            getRowsMode: getRowsMode,
+            isExtendedRowsMode: isExtendedRowsMode,
             applyCardSizeClass: applyCardSizeClass,
             isBlockEnabled: isBlockEnabled,
             getOrder: getOrder,
@@ -11081,6 +11134,7 @@
             var built = false;
             var nextBatchFn = null;
             var loadingNext = false;
+            var isExtended = HomeSections.isExtendedRowsMode();
 
             var rows = [];
             var seenBlockIds = {};
@@ -11097,27 +11151,31 @@
             var bgTransitionSeq = 0;
             var tmdbNetwork = null;
 
+            var heroMarkup =
+                '<div class="tv-home-hero">' +
+                    '<div class="tv-home-hero__eyebrow hide">' +
+                        '<span class="tv-home-hero__top-pill hide"></span>' +
+                        '<span class="tv-home-hero__eyebrow-text"></span>' +
+                    '</div>' +
+                    '<div class="tv-home-hero__brand">' +
+                        '<div class="tv-home-hero__title"></div>' +
+                        '<img class="tv-home-hero__logo hide" alt="" />' +
+                    '</div>' +
+                    '<div class="tv-home-hero__meta"></div>' +
+                    '<div class="tv-home-hero__desc"></div>' +
+                '</div>';
+
             var $root = $(
-                '<div class="tv-home tv-home--size-' + HomeSections.getCardSize() + '">' +
+                '<div class="tv-home tv-home--size-' + HomeSections.getCardSize() + (isExtended ? ' tv-home--extended' : '') + '">' +
                     '<div class="tv-home__bg">' +
                         '<img class="tv-home__bg-img" alt="" />' +
                         '<div class="tv-home__bg-grad-x"></div>' +
                         '<div class="tv-home__bg-grad-y"></div>' +
                     '</div>' +
+                    (isExtended ? heroMarkup : '') +
                     '<div class="tv-home__viewport">' +
                         '<div class="tv-home__scroll">' +
-                            '<div class="tv-home-hero">' +
-                                '<div class="tv-home-hero__eyebrow hide">' +
-                                    '<span class="tv-home-hero__top-pill hide"></span>' +
-                                    '<span class="tv-home-hero__eyebrow-text"></span>' +
-                                '</div>' +
-                                '<div class="tv-home-hero__brand">' +
-                                    '<div class="tv-home-hero__title"></div>' +
-                                    '<img class="tv-home-hero__logo hide" alt="" />' +
-                                '</div>' +
-                                '<div class="tv-home-hero__meta"></div>' +
-                                '<div class="tv-home-hero__desc"></div>' +
-                            '</div>' +
+                            (isExtended ? '' : heroMarkup) +
                             '<div class="tv-home__rows"></div>' +
                         '</div>' +
                     '</div>' +
@@ -11246,12 +11304,12 @@
 
                 setHeroBackgroundSmooth(carouselSlides[0], !activeBgUrl);
 
-                if (!HomeSections.isHeroCarouselEnabled() || carouselSlides.length <= 1 || activeRow !== 0 || paused || destroyed) {
+                if (!HomeSections.isHeroCarouselEnabled() || carouselSlides.length <= 1 || (!isExtended && activeRow !== 0) || paused || destroyed) {
                     return;
                 }
 
                 carouselTimer = setInterval(function () {
-                    if (destroyed || paused || activeRow !== 0 || carouselSlides.length <= 1) {
+                    if (destroyed || paused || (!isExtended && activeRow !== 0) || carouselSlides.length <= 1) {
                         stopCarousel();
                         return;
                     }
@@ -11506,6 +11564,21 @@
 
             function updateVerticalScroll() {
                 if (!rows.length) return;
+                if (isExtended) {
+                    // В расширенном режиме (Netflix) Hero закреплён сверху для всех рядов, скроллим только область рядов под Hero
+                    syncScrolledBackgroundClasses(true);
+                    var extRow = rows[activeRow];
+                    var extY = (extRow && extRow.$el && extRow.$el[0]) ? Math.max(0, extRow.$el[0].offsetTop) : 0;
+                    $scroll.css({
+                        '-webkit-transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)',
+                        'transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)'
+                    });
+                    if (!carouselTimer && carouselSlides.length > 1 && HomeSections.isHeroCarouselEnabled() && !paused && !destroyed) {
+                        startCarousel(carouselSlides);
+                    }
+                    return;
+                }
+
                 var isFirst = (activeRow === 0);
                 syncScrolledBackgroundClasses(isFirst);
 
@@ -11709,8 +11782,8 @@
                     updateHorizontalScroll(rowObj);
                     updateVerticalScroll();
 
-                    if (activeRow === 0 && card) {
-                        updateHeroForCard(card, cIdx >= 0 ? cIdx : cardIdx);
+                    if ((activeRow === 0 || isExtended) && card) {
+                        updateHeroForCard(card, activeRow === 0 ? (cIdx >= 0 ? cIdx : cardIdx) : -1);
                     } else if (activeRow > 0 && card) {
                         var rawItem = rowObj.items && rowObj.items[cIdx >= 0 ? cIdx : cardIdx];
                         updateLowerRowBackground(card, rawItem || cwItem || null);
@@ -12086,8 +12159,8 @@
 
                 var curItem = rowObj.items && rowObj.items[cardIdx];
                 var curCard = curItem && curItem.card ? curItem.card : curItem;
-                if (activeRow === 0) {
-                    if (curCard) updateHeroForCard(curCard, cardIdx);
+                if (activeRow === 0 || isExtended) {
+                    if (curCard) updateHeroForCard(curCard, activeRow === 0 ? cardIdx : -1);
                 } else {
                     if (curCard) updateLowerRowBackground(curCard, curItem || null);
                 }
@@ -13256,6 +13329,10 @@
             '.tv-home__bg-grad-y{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(top,rgba(13,14,17,.58) 0%,rgba(13,14,17,.08) 32%,rgba(13,14,17,.86) 80%,#0d0e11 100%);background:linear-gradient(180deg,rgba(13,14,17,.58) 0%,rgba(13,14,17,.08) 32%,rgba(13,14,17,.86) 80%,#0d0e11 100%)}' +
             '.tv-home__viewport{position:relative;z-index:2;width:100%;height:100%;overflow:hidden}' +
             '.tv-home__scroll{position:relative;padding:4.6em 0 8em 0;will-change:transform;-webkit-transition:-webkit-transform .34s cubic-bezier(.22,1,.36,1);transition:transform .34s cubic-bezier(.22,1,.36,1)}' +
+            '.tv-home--extended{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column}' +
+            '.tv-home--extended .tv-home-hero{padding:4.8em 3.6em 1.2em 3.6em;min-height:20.2em;-webkit-flex-shrink:0;flex-shrink:0;z-index:3}' +
+            '.tv-home--extended .tv-home__viewport{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;height:auto;overflow:hidden;z-index:2}' +
+            '.tv-home--extended .tv-home__scroll{padding:.6em 0 12em 0}' +
 
             /* Hero Featured Panel (169:3501 — без кнопок, с логотипом TMDB и каруселью задников) */
             '.tv-home-hero{position:relative;padding:1.2em 3.6em 1.7em 3.6em;min-height:17.2em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-pack:end;-webkit-justify-content:flex-end;justify-content:flex-end;-webkit-transition:opacity .32s ease;transition:opacity .32s ease}' +
