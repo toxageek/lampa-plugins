@@ -11528,9 +11528,24 @@
                 var rowObj = rows[activeRow];
                 if (!rowObj || !rowObj.$el || !rowObj.$el[0]) return;
 
-                var headOffset = Math.round((parseFloat($('body').css('font-size')) || 16) * 4.8);
-                var rowTop = rowObj.$el[0].offsetTop;
-                var targetY = Math.max(0, rowTop - headOffset);
+                var baseFont = parseFloat($('body').css('font-size')) || 16;
+                var headOffset = Math.round(baseFont * 5.2);
+                var viewportH = ($root[0] && $root[0].clientHeight) || window.innerHeight || 720;
+                var rowEl = rowObj.$el[0];
+                var rowTop = ($rowsWrap[0] ? $rowsWrap[0].offsetTop : 0) + rowEl.offsetTop;
+                var rowH = rowEl.offsetHeight || Math.round(baseFont * 18);
+
+                var desiredTop = Math.round((viewportH - rowH) * 0.34);
+                var maxTop = Math.max(headOffset, Math.round(viewportH * 0.28));
+                if (desiredTop > maxTop) desiredTop = maxTop;
+                if (desiredTop < headOffset) desiredTop = headOffset;
+
+                var bottomMargin = Math.round(baseFont * 1.2);
+                if (desiredTop + rowH + bottomMargin > viewportH) {
+                    desiredTop = Math.max(headOffset, viewportH - rowH - bottomMargin);
+                }
+
+                var targetY = Math.max(0, rowTop - desiredTop);
                 $scroll.css({
                     '-webkit-transform': 'translate3d(0, ' + (-Math.round(targetY)) + 'px, 0)',
                     'transform': 'translate3d(0, ' + (-Math.round(targetY)) + 'px, 0)'
