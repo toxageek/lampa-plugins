@@ -368,6 +368,11 @@
         tv_head_blackfriday: { ru: 'Черная пятница', uk: 'Чорна п’ятниця', en: 'Black Friday', be: 'Чорная пятніца' },
         tv_head_split: { ru: 'Разделитель', uk: 'Розділювач', en: 'Divider', be: 'Падзяляльнік' },
         tv_head_time: { ru: 'Время', uk: 'Годинник', en: 'Time', be: 'Час' },
+        tv_head_other: { ru: 'Кнопки плагинов', uk: 'Кнопки плагінів', en: 'Plugin buttons', be: 'Кнопкі плагінаў' },
+        tv_head_menu_title: { ru: 'Меню шапки', uk: 'Меню шапки', en: 'Header menu', be: 'Меню шапкі' },
+        tv_head_empty_hidden: { ru: 'Все элементы показаны в шапке', uk: 'Усі елементи показані у шапці', en: 'All items are visible in header', be: 'Усе элементы паказаны ў шапцы' },
+        tv_head_configure: { ru: 'Настроить шапку', uk: 'Налаштувати шапку', en: 'Configure header', be: 'Наладзіць шапку' },
+        tv_head_plugin_btn: { ru: 'Доп. действие', uk: 'Дод. дія', en: 'Plugin action', be: 'Дад. дзеянне' },
         tv_watch: {
             ru: 'Смотреть',
             uk: 'Дивитись',
@@ -6928,20 +6933,22 @@
 
     var HeadFilter = (function () {
         var SUB_COMPONENT = 'tv_plugin_head';
+        var DEFAULTS_VER_KEY = 'tv_head_defaults_v2';
 
         var ITEMS = [
-            { key: 'head_filter_show_search', lang: 'tv_head_search', selector: '.open--search' },
-            { key: 'head_filter_show_settings', lang: 'tv_head_settings', selector: '.open--settings' },
-            { key: 'head_filter_show_premium', lang: 'tv_head_premium', selector: '.open--premium' },
-            { key: 'head_filter_show_profile', lang: 'tv_head_profile', selector: '.open--profile' },
-            { key: 'head_filter_show_feed', lang: 'tv_head_feed', selector: '.open--feed' },
-            { key: 'head_filter_show_notice', lang: 'tv_head_notice', selector: '.notice--icon' },
-            { key: 'head_filter_show_broadcast', lang: 'tv_head_broadcast', selector: '.open--broadcast' },
-            { key: 'head_filter_show_fullscreen', lang: 'tv_head_fullscreen', selector: '.full-screen' },
-            { key: 'head_filter_show_reload', lang: 'tv_head_reload', selector: '.m-reload-screen' },
-            { key: 'head_filter_show_blackfriday', lang: 'tv_head_blackfriday', selector: '.black-friday__button' },
-            { key: 'head_filter_show_split', lang: 'tv_head_split', selector: '.head__split' },
-            { key: 'head_filter_show_time', lang: 'tv_head_time', selector: '.head__time' }
+            { key: 'head_filter_show_search', lang: 'tv_head_search', selector: '.open--search', def: true },
+            { key: 'head_filter_show_settings', lang: 'tv_head_settings', selector: '.open--settings', def: true },
+            { key: 'head_filter_show_profile', lang: 'tv_head_profile', selector: '.open--profile', def: false },
+            { key: 'head_filter_show_notice', lang: 'tv_head_notice', selector: '.notice--icon', def: false },
+            { key: 'head_filter_show_feed', lang: 'tv_head_feed', selector: '.open--feed', def: false },
+            { key: 'head_filter_show_broadcast', lang: 'tv_head_broadcast', selector: '.open--broadcast', def: false },
+            { key: 'head_filter_show_premium', lang: 'tv_head_premium', selector: '.open--premium', def: false },
+            { key: 'head_filter_show_fullscreen', lang: 'tv_head_fullscreen', selector: '.full--screen, .full-screen', def: false },
+            { key: 'head_filter_show_reload', lang: 'tv_head_reload', selector: '.m-reload-screen', def: false },
+            { key: 'head_filter_show_blackfriday', lang: 'tv_head_blackfriday', selector: '.black-friday__button', def: false },
+            { key: 'head_filter_show_other', lang: 'tv_head_other', selector: '', def: false, isOther: true },
+            { key: 'head_filter_show_split', lang: 'tv_head_split', selector: '.head__split', def: false, nonAction: true },
+            { key: 'head_filter_show_time', lang: 'tv_head_time', selector: '.head__time', def: false, nonAction: true }
         ];
 
         var ITEMS_BY_KEY = {};
@@ -6949,28 +6956,240 @@
             ITEMS_BY_KEY[ITEMS[i].key] = ITEMS[i];
         }
 
+        function migrateDefaultsIfNeeded() {
+            try {
+                if (Lampa.Storage.get(DEFAULTS_VER_KEY, '') === '1') return;
+                for (var idx = 0; idx < ITEMS.length; idx++) {
+                    Lampa.Storage.set(ITEMS[idx].key, !!ITEMS[idx].def);
+                }
+                Lampa.Storage.set(DEFAULTS_VER_KEY, '1');
+            } catch (e) {}
+        }
+
+        function matchKnownItem($el) {
+            for (var idx = 0; idx < ITEMS.length; idx++) {
+                var it = ITEMS[idx];
+                if (!it.selector || it.isOther) continue;
+                var sels = it.selector.split(',');
+                for (var s = 0; s < sels.length; s++) {
+                    var cls = $.trim(sels[s]).replace(/^\./, '');
+                    if (cls && $el.hasClass(cls)) return it;
+                }
+            }
+            return null;
+        }
+
+        function applyOtherActions() {
+            var showOther = getBoolSetting('head_filter_show_other', false);
+            $('.head .head__actions > .head__action').each(function () {
+                var $el = $(this);
+                if (matchKnownItem($el)) return;
+                $el.toggleClass('tv-head-hidden', !showOther);
+            });
+        }
+
         function applyItem(item) {
             if (!item) return;
-            var show = getBoolSetting(item.key, true);
-            $('.head ' + item.selector + ', ' + item.selector).toggleClass('tv-head-hidden', !show);
+            if (item.isOther) {
+                applyOtherActions();
+                return;
+            }
+            var show = getBoolSetting(item.key, !!item.def);
+            var sels = item.selector.split(',');
+            for (var s = 0; s < sels.length; s++) {
+                var sel = $.trim(sels[s]);
+                if (!sel) continue;
+                $('.head ' + sel + ', ' + sel).toggleClass('tv-head-hidden', !show);
+            }
         }
 
         function applyAll() {
             for (var idx = 0; idx < ITEMS.length; idx++) {
                 applyItem(ITEMS[idx]);
             }
+            setupMarkersButton();
+        }
+
+        function isNativelyHiddenByLampa(el) {
+            if (!el) return true;
+            var $el = $(el);
+            if ($el.hasClass('hide')) return true;
+            if (el.style && el.style.display === 'none') return true;
+            return false;
+        }
+
+        function extractActionIconHtml($el) {
+            var $svg = $el.find('svg').first();
+            if ($svg.length) {
+                var svgHtml = $svg.prop('outerHTML');
+                if (svgHtml && svgHtml !== 'undefined') return svgHtml;
+            }
+            var $img = $el.find('img').first();
+            if ($img.length) {
+                var src = $img.attr('src') || '';
+                if (src) return '<img class="tv-head-drawer-avatar" src="' + escapeHtml(src) + '" alt="" />';
+            }
+            return SVG.options;
+        }
+
+        function extractActionTitle($el, knownItem) {
+            if (knownItem) return t(knownItem.lang);
+            var attrTitle = $el.attr('data-title') || $el.attr('title') || $el.attr('aria-label') || '';
+            if (attrTitle && $.trim(attrTitle)) return $.trim(attrTitle);
+            var txt = $.trim($el.text());
+            if (txt && txt.length <= 28) return txt;
+            var clsList = String($el.attr('class') || '').split(/\s+/);
+            for (var c = 0; c < clsList.length; c++) {
+                var cn = clsList[c];
+                if (!cn || cn === 'head__action' || cn === 'selector' || cn === 'tv-head-hidden' || cn === 'focus' || cn === 'hover') continue;
+                var clean = cn.replace(/^open--|^head--|^button--/i, '').replace(/[-_]+/g, ' ').trim();
+                if (clean) return Lampa.Utils.capitalizeFirstLetter(clean);
+            }
+            return t('tv_head_plugin_btn');
+        }
+
+        function openHiddenDrawer() {
+            if (!Lampa.Select || typeof Lampa.Select.show !== 'function') return;
+
+            var prevCtrl = (Lampa.Controller && typeof Lampa.Controller.enabled === 'function' && Lampa.Controller.enabled())
+                ? Lampa.Controller.enabled().name
+                : 'head';
+
+            var drawerItems = [];
+
+            // Если часы скрыты в шапке — покажем текущее время и дату в верхней части боковой панели
+            var $timeEl = $('.head .head__time').first();
+            if ($timeEl.length && $timeEl.hasClass('tv-head-hidden')) {
+                var nowStr = $.trim($timeEl.find('.time--clock').text());
+                var dateStr = $.trim($timeEl.find('.time--full').text());
+                var weekStr = $.trim($timeEl.find('.time--week').text());
+                var timeLine = [nowStr, weekStr, dateStr].filter(Boolean).join(' • ');
+                if (timeLine) {
+                    drawerItems.push({ title: escapeHtml(timeLine), separator: true });
+                }
+            }
+
+            // Собираем все скрытые нашей настройкой кнопки в .head__actions (которые не отключены самой Lampa)
+            $('.head .head__actions > .head__action').each(function () {
+                var el = this;
+                var $el = $(el);
+                if (!$el.hasClass('tv-head-hidden')) return;
+                if (isNativelyHiddenByLampa(el)) return;
+
+                var known = matchKnownItem($el);
+                var title = extractActionTitle($el, known);
+                var iconHtml = extractActionIconHtml($el);
+                var subtitle = '';
+
+                if ($el.hasClass('notice--icon')) {
+                    var badgeTxt = $.trim($el.find('.notice__count, .head__action-count').text() || $el.text());
+                    if (badgeTxt && badgeTxt !== '0') subtitle = badgeTxt;
+                }
+
+                var entry = {
+                    title: escapeHtml(title),
+                    template: 'selectbox_icon',
+                    icon: iconHtml,
+                    onSelect: function () {
+                        var isInstant = $el.hasClass('full--screen') || $el.hasClass('full-screen') || $el.hasClass('m-reload-screen');
+                        if (isInstant) {
+                            try { Lampa.Controller.toggle(prevCtrl || 'head'); } catch (e1) {}
+                            $el.trigger('hover:enter', [{}]);
+                            return;
+                        }
+                        try { Lampa.Controller.toggle('head'); } catch (e2) {}
+                        setTimeout(function () {
+                            try {
+                                $el.trigger('hover:enter', [{}]);
+                            } catch (e3) {}
+                        }, 20);
+                    }
+                };
+                if (subtitle) entry.subtitle = escapeHtml(subtitle);
+                drawerItems.push(entry);
+            });
+
+            if (!drawerItems.length || (drawerItems.length === 1 && drawerItems[0].separator)) {
+                drawerItems.push({
+                    title: escapeHtml(t('tv_head_empty_hidden')),
+                    ghost: true,
+                    onSelect: function () {
+                        try { Lampa.Controller.toggle(prevCtrl || 'head'); } catch (e) {}
+                    }
+                });
+            }
+
+            // Быстрый переход к настройкам шапки
+            drawerItems.push({ title: escapeHtml(t('tv_settings_title')), separator: true });
+            drawerItems.push({
+                title: escapeHtml(t('tv_head_configure')),
+                subtitle: escapeHtml(t('tv_head_descr')),
+                template: 'selectbox_icon',
+                icon: SVG.settings,
+                onSelect: function () {
+                    try {
+                        Lampa.Settings.create(SUB_COMPONENT, {
+                            onBack: function () {
+                                Lampa.Controller.toggle(prevCtrl || 'content');
+                            }
+                        });
+                        $('.settings__title').text(t('tv_head_title'));
+                    } catch (e) {}
+                }
+            });
+
+            Lampa.Select.show({
+                title: t('tv_head_menu_title'),
+                items: drawerItems,
+                onBack: function () {
+                    try {
+                        Lampa.Controller.toggle(prevCtrl || 'head');
+                    } catch (e) {}
+                }
+            });
+        }
+
+        function setupMarkersButton() {
+            var $markers = $('.head .head__markers').first();
+            if (!$markers.length) return;
+            $markers.addClass('selector tv-head-markers-btn');
+            if ($markers.data('tv-markers-bound')) return;
+            $markers.data('tv-markers-bound', true);
+
+            $markers.on('hover:enter', function () {
+                openHiddenDrawer();
+            });
+            $markers.on('click', function (ev) {
+                if (ev && ev.stopPropagation) ev.stopPropagation();
+                if (!Lampa.Select || !Lampa.Select.opened || !Lampa.Select.opened()) {
+                    openHiddenDrawer();
+                }
+            });
+        }
+
+        function observeHeadActions() {
+            if (typeof MutationObserver === 'undefined') return;
+            var actionsEl = $('.head .head__actions')[0];
+            if (!actionsEl || actionsEl.__tvHeadObserved) return;
+            actionsEl.__tvHeadObserved = true;
+            var obs = new MutationObserver(function () {
+                applyAll();
+            });
+            obs.observe(actionsEl, { childList: true });
         }
 
         function init() {
+            migrateDefaultsIfNeeded();
             applyAll();
-            setTimeout(applyAll, 600);
-            setTimeout(applyAll, 1500);
+            observeHeadActions();
+            setTimeout(function () { applyAll(); observeHeadActions(); }, 600);
+            setTimeout(function () { applyAll(); observeHeadActions(); }, 1800);
 
             Lampa.Storage.listener.follow('change', function (event) {
                 try {
                     if (!event || !event.name) return;
                     if (event.name === 'activity') {
-                        setTimeout(applyAll, 500);
+                        setTimeout(applyAll, 300);
                     } else if (ITEMS_BY_KEY[event.name]) {
                         applyItem(ITEMS_BY_KEY[event.name]);
                     }
@@ -7000,7 +7219,7 @@
                         param: {
                             name: item.key,
                             type: 'trigger',
-                            'default': true
+                            'default': !!item.def
                         },
                         field: {
                             name: t(item.lang)
@@ -7017,6 +7236,7 @@
             SUB_COMPONENT: SUB_COMPONENT,
             init: init,
             applyAll: applyAll,
+            openHiddenDrawer: openHiddenDrawer,
             addSettingsParams: addSettingsParams
         };
     })();
@@ -13562,8 +13782,18 @@
         Lampa.Template.add('full_start_new', fullStartTpl);
 
         var css = '' +
-            /* --- Head Filter --- */
+            /* --- Head Filter & Glass Circular Header (Figma 181:3466) --- */
             '.tv-head-hidden{display:none !important}' +
+            '.head .head__actions{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.55em}' +
+            '.head .head__action{width:2.55em !important;height:2.55em !important;margin:0 !important;padding:0 !important;border-radius:50% !important;background:rgba(255,255,255,.10) !important;border:1px solid rgba(255,255,255,.16);color:#fff;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-transition:background-color .16s ease,color .16s ease,border-color .16s ease,-webkit-transform .16s ease;transition:background-color .16s ease,color .16s ease,border-color .16s ease,transform .16s ease;box-sizing:border-box}' +
+            '.head .head__action>svg{width:1.15em !important;height:1.15em !important}' +
+            '.head .head__action.focus,.head .head__action.hover{background:#fff !important;border-color:#fff !important;color:#0b0c0e !important;-webkit-transform:scale(1.06);transform:scale(1.06)}' +
+            '.head .head__markers.tv-head-markers-btn{position:relative;width:2.55em !important;height:2.55em !important;margin:0 0 0 .55em !important;padding:0 !important;border-radius:50% !important;background:rgba(255,255,255,.10) !important;border:1px solid rgba(255,255,255,.16);display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;gap:.24em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-transition:background-color .16s ease,border-color .16s ease,-webkit-transform .16s ease;transition:background-color .16s ease,border-color .16s ease,transform .16s ease;box-sizing:border-box}' +
+            '.head .head__markers.tv-head-markers-btn .head__markers-item{width:.26em !important;height:.26em !important;margin:0 !important;border-radius:50% !important}' +
+            '.head .head__markers.tv-head-markers-btn .head__markers-item:not(.status--pass):not(.status--live):not(.status--bad):not(.status--error){background-color:rgba(255,255,255,.85)}' +
+            '.head .head__markers.tv-head-markers-btn.focus,.head .head__markers.tv-head-markers-btn.hover{background:#fff !important;border-color:#fff !important;-webkit-transform:scale(1.06);transform:scale(1.06)}' +
+            '.head .head__markers.tv-head-markers-btn.focus .head__markers-item:not(.status--pass):not(.status--live):not(.status--bad):not(.status--error),.head .head__markers.tv-head-markers-btn.hover .head__markers-item:not(.status--pass):not(.status--live):not(.status--bad):not(.status--error){background-color:#0b0c0e}' +
+            '.tv-head-drawer-avatar{width:1.65em;height:1.65em;border-radius:50%;object-fit:cover;display:block}' +
 
             /* --- Full Card Global Surface & Transparent Header (Figma 181:3460) --- */
             'body.tv-full-active{background:#111214}' +
