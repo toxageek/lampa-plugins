@@ -6293,12 +6293,14 @@
         });
         bgTrailer.start();
 
-        // Возвращаем задник при скролле вниз и при необходимости подставляем отложенный series_choice
+        // Возвращаем задник при скролле вниз, затемняем шапку и при необходимости подставляем отложенный series_choice
         if (link.scroll) {
             var origOnScroll = link.scroll.onScroll;
             link.scroll.onScroll = function (pos) {
                 if (typeof origOnScroll === 'function') origOnScroll.apply(this, arguments);
-                bgTrailer.onScrollState(Math.abs(pos) > 5);
+                var isDown = Math.abs(pos) > 5;
+                $('body').toggleClass('tv-head-scrolled', isDown);
+                bgTrailer.onScrollState(isDown);
                 if (pendingSeriesInsertIndex > 0 && link.items && link.items.length >= pendingSeriesInsertIndex) {
                     mountSeriesSectionAt(pendingSeriesInsertIndex);
                 }
@@ -6319,6 +6321,7 @@
             if (!ev || !ev.object || ev.object.activity !== e.object.activity) return;
 
             if (ev.type === 'start') {
+                $('body').toggleClass('tv-head-scrolled', $activityRoot.find('.full-start__background').hasClass('dim'));
                 var savedCh = Filmix.getChoice(movie.id);
                 var curBwaSrcMap = Lampa.Storage.get('bwa_title_src', {}) || {};
                 var curBwaBalanser = curBwaSrcMap[movie.id] || '';
@@ -12098,6 +12101,7 @@
                 $root.toggleClass('tv-home--bg-native', useNative);
                 $root.toggleClass('tv-home--bg-poster', usePoster);
                 $('body').toggleClass('tv-home-scrolled-native', useNative);
+                $('body').toggleClass('tv-head-scrolled', !isFirst);
             }
 
             function updateLowerRowBackground(card, extraItem) {
@@ -13137,7 +13141,7 @@
                     clearTimeout(lowerBgTimer);
                     lowerBgTimer = null;
                 }
-                $('body').removeClass('tv-home-active tv-home-scrolled-native');
+                $('body').removeClass('tv-home-active tv-home-scrolled-native tv-head-scrolled');
             };
 
             this.stop = function () {
@@ -13147,7 +13151,7 @@
                     clearTimeout(lowerBgTimer);
                     lowerBgTimer = null;
                 }
-                $('body').removeClass('tv-home-active tv-home-scrolled-native');
+                $('body').removeClass('tv-home-active tv-home-scrolled-native tv-head-scrolled');
             };
 
             this.render = function (js) {
@@ -13168,7 +13172,7 @@
                     lowerBgTimer = null;
                 }
                 activeDecodedImg = null;
-                $('body').removeClass('tv-home-active tv-home-scrolled-native');
+                $('body').removeClass('tv-home-active tv-home-scrolled-native tv-head-scrolled');
                 $root.off('wheel', onWheelHandler);
                 $root.remove();
             };
@@ -13784,6 +13788,8 @@
         var css = '' +
             /* --- Head Filter & Glass Circular Header (Figma 181:3466) --- */
             '.tv-head-hidden{display:none !important}' +
+            '.head{-webkit-transition:background-color .28s ease,background .28s ease,box-shadow .28s ease;transition:background-color .28s ease,background .28s ease,box-shadow .28s ease}' +
+            'body.tv-head-scrolled .head,body.tv-home-active.tv-head-scrolled .head,body.tv-full-active.tv-head-scrolled .head{background:rgba(17,18,20,.94) !important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 24px rgba(0,0,0,.45)}' +
             '.head .head__actions{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.55em}' +
             '.head .head__action{width:2.55em !important;height:2.55em !important;margin:0 !important;padding:0 !important;border-radius:50% !important;background:rgba(255,255,255,.10) !important;border:1px solid rgba(255,255,255,.16);color:#fff;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-transition:background-color .16s ease,color .16s ease,border-color .16s ease,-webkit-transform .16s ease;transition:background-color .16s ease,color .16s ease,border-color .16s ease,transform .16s ease;box-sizing:border-box}' +
             '.head .head__action>svg{width:1.15em !important;height:1.15em !important}' +
@@ -14211,17 +14217,95 @@
         ShikimoriCatalog.init();
         HomeScreen.init();
 
-        // Синхронизация прозрачной шапки и фона карточки (.tv-full-active) при переключении экранов
+        // Синхронизация прозрачной/затемнённой шапки (.tv-full-active / .tv-head-scrolled) на всех страницах
+        var genericScrollObs = null;
+        var genericScrollEl = null;
+        var genericScrollBindTimer = null;
+
+        function cleanupGenericHeadScroll() {
+            if (genericScrollBindTimer) {
+                clearTimeout(genericScrollBindTimer);
+                genericScrollBindTimer = null;
+            }
+            if (genericScrollObs) {
+                try { genericScrollObs.disconnect(); } catch (e) {}
+                genericScrollObs = null;
+            }
+            if (genericScrollEl) {
+                try { genericScrollEl.removeEventListener('scroll', onGenericNativeScroll); } catch (e2) {}
+                genericScrollEl = null;
+            }
+        }
+
+        function parseScrollBodyOffsetY(el) {
+            if (!el || !el.style) return 0;
+            var tf = el.style.transform || el.style.webkitTransform || '';
+            if (!tf) return 0;
+            var m3 = tf.match(/translate3d\(\s*[^,]+,\s*([^,]+)px/i);
+            if (m3) return Math.abs(parseFloat(m3[1]) || 0);
+            var my = tf.match(/translateY\(\s*([^)]+)px/i);
+            if (my) return Math.abs(parseFloat(my[1]) || 0);
+            return 0;
+        }
+
+        function onGenericNativeScroll() {
+            if (!genericScrollEl) return;
+            var bodyEl = genericScrollEl.querySelector ? genericScrollEl.querySelector('.scroll__body') : null;
+            var y = Math.max(genericScrollEl.scrollTop || 0, parseScrollBodyOffsetY(bodyEl));
+            $('body').toggleClass('tv-head-scrolled', y > 5);
+        }
+
+        function attachGenericHeadScroll(actRender) {
+            cleanupGenericHeadScroll();
+            if (!actRender || !actRender.length) return;
+            var $vScroll = actRender.find('.scroll').not('.scroll--horizontal').first();
+            if (!$vScroll.length) return;
+            var contentEl = $vScroll.find('.scroll__content')[0];
+            var bodyEl = $vScroll.find('.scroll__body')[0];
+
+            function syncNow() {
+                var topY = contentEl ? (contentEl.scrollTop || 0) : 0;
+                var tfY = parseScrollBodyOffsetY(bodyEl);
+                $('body').toggleClass('tv-head-scrolled', Math.max(topY, tfY) > 5);
+            }
+
+            if (contentEl && contentEl.addEventListener) {
+                genericScrollEl = contentEl;
+                contentEl.addEventListener('scroll', onGenericNativeScroll, { passive: true });
+            }
+            if (bodyEl && typeof MutationObserver !== 'undefined') {
+                genericScrollObs = new MutationObserver(syncNow);
+                genericScrollObs.observe(bodyEl, { attributes: true, attributeFilter: ['style'] });
+            }
+            syncNow();
+        }
+
         Lampa.Listener.follow('activity', function (ev) {
             try {
                 if (!ev) return;
                 if (ev.type === 'start') {
                     var comp = ev.component || (ev.object && ev.object.component) || '';
                     $('body').toggleClass('tv-full-active', comp === 'full');
+                    cleanupGenericHeadScroll();
+                    if (comp !== 'main' && comp !== 'category') {
+                        $('body').removeClass('tv-head-scrolled');
+                    }
+                    if (comp !== 'main' && comp !== 'category' && comp !== 'full' && ev.object && ev.object.activity && typeof ev.object.activity.render === 'function') {
+                        var $actR = ev.object.activity.render();
+                        attachGenericHeadScroll($actR);
+                        genericScrollBindTimer = setTimeout(function () {
+                            genericScrollBindTimer = null;
+                            attachGenericHeadScroll($actR);
+                        }, 350);
+                    }
                 } else if (ev.type === 'destroy') {
                     var actNow = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
                     if (!actNow || actNow.component !== 'full') {
                         $('body').removeClass('tv-full-active');
+                    }
+                    if (!actNow) {
+                        cleanupGenericHeadScroll();
+                        $('body').removeClass('tv-head-scrolled');
                     }
                 }
             } catch (err) {}
