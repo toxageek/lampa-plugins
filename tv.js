@@ -11296,6 +11296,12 @@
                 preloadAndDecodeHomeImage(url, applyDecoded, function () {});
             }
 
+            function isHeroRow(rowObj) {
+                if (!rowObj) return false;
+                if (!isExtended) return rows.indexOf(rowObj) === 0;
+                return rowObj.type === 'poster';
+            }
+
             function startCarousel(slides) {
                 stopCarousel();
                 carouselSlides = Array.isArray(slides) ? slides : [];
@@ -11304,12 +11310,12 @@
 
                 setHeroBackgroundSmooth(carouselSlides[0], !activeBgUrl);
 
-                if (!HomeSections.isHeroCarouselEnabled() || carouselSlides.length <= 1 || (!isExtended && activeRow !== 0) || paused || destroyed) {
+                if (!HomeSections.isHeroCarouselEnabled() || carouselSlides.length <= 1 || !isHeroRow(rows[activeRow]) || paused || destroyed) {
                     return;
                 }
 
                 carouselTimer = setInterval(function () {
-                    if (destroyed || paused || (!isExtended && activeRow !== 0) || carouselSlides.length <= 1) {
+                    if (destroyed || paused || !isHeroRow(rows[activeRow]) || carouselSlides.length <= 1) {
                         stopCarousel();
                         return;
                     }
@@ -11514,7 +11520,7 @@
             }
 
             function updateLowerRowBackground(card, extraItem) {
-                if (destroyed || paused || activeRow === 0 || !card) return;
+                if (destroyed || paused || isHeroRow(rows[activeRow]) || !card) return;
 
                 if (lowerBgTimer) {
                     clearTimeout(lowerBgTimer);
@@ -11547,7 +11553,7 @@
                 currentHeroCardId = null;
                 lowerBgTimer = setTimeout(function () {
                     lowerBgTimer = null;
-                    if (destroyed || paused || activeRow === 0) return;
+                    if (destroyed || paused || isHeroRow(rows[activeRow])) return;
                     var rawPath = card.backdrop_path ||
                         (extraItem && (extraItem.still_path || extraItem.screen)) ||
                         card.screen ||
@@ -11564,18 +11570,47 @@
 
             function updateVerticalScroll() {
                 if (!rows.length) return;
+                var curRowObj = rows[activeRow];
+                var showHero = isHeroRow(curRowObj);
+
                 if (isExtended) {
-                    // В расширенном режиме (Netflix) Hero закреплён сверху для всех рядов, скроллим только область рядов под Hero
-                    syncScrolledBackgroundClasses(true);
-                    var extRow = rows[activeRow];
-                    var extY = (extRow && extRow.$el && extRow.$el[0]) ? Math.max(0, extRow.$el[0].offsetTop) : 0;
-                    $scroll.css({
-                        '-webkit-transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)',
-                        'transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)'
-                    });
-                    if (!carouselTimer && carouselSlides.length > 1 && HomeSections.isHeroCarouselEnabled() && !paused && !destroyed) {
-                        startCarousel(carouselSlides);
+                    $root.toggleClass('tv-home--hero-hidden', !showHero);
+                    syncScrolledBackgroundClasses(showHero);
+
+                    if (showHero) {
+                        if (lowerBgTimer) {
+                            clearTimeout(lowerBgTimer);
+                            lowerBgTimer = null;
+                        }
+                        var extY = (curRowObj && curRowObj.$el && curRowObj.$el[0]) ? Math.max(0, curRowObj.$el[0].offsetTop) : 0;
+                        $scroll.css({
+                            '-webkit-transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)',
+                            'transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)'
+                        });
+                        if (!carouselTimer && carouselSlides.length > 1 && HomeSections.isHeroCarouselEnabled() && !paused && !destroyed) {
+                            startCarousel(carouselSlides);
+                        }
+                        return;
                     }
+
+                    // Широкие ряды (Продолжить просмотр, Новые серии, Ближайшие выходы эпизодов, Shots) — без Hero, в обычном виде
+                    stopCarousel();
+                    if (!curRowObj || !curRowObj.$el || !curRowObj.$el[0]) return;
+                    var bfExt = parseFloat($('body').css('font-size')) || 16;
+                    var headOffExt = Math.round(bfExt * 5.2);
+                    var vpHExt = ($root[0] && $root[0].clientHeight) || window.innerHeight || 720;
+                    var rElExt = curRowObj.$el[0];
+                    var rTopExt = ($rowsWrap[0] ? $rowsWrap[0].offsetTop : 0) + rElExt.offsetTop;
+                    var rHExt = rElExt.offsetHeight || Math.round(bfExt * 14);
+                    var desTopExt = Math.round((vpHExt - rHExt) * 0.34);
+                    var maxTopExt = Math.max(headOffExt, Math.round(vpHExt * 0.28));
+                    if (desTopExt > maxTopExt) desTopExt = maxTopExt;
+                    if (desTopExt < headOffExt) desTopExt = headOffExt;
+                    var tYExt = Math.max(0, rTopExt - desTopExt);
+                    $scroll.css({
+                        '-webkit-transform': 'translate3d(0, ' + (-Math.round(tYExt)) + 'px, 0)',
+                        'transform': 'translate3d(0, ' + (-Math.round(tYExt)) + 'px, 0)'
+                    });
                     return;
                 }
 
@@ -11782,9 +11817,9 @@
                     updateHorizontalScroll(rowObj);
                     updateVerticalScroll();
 
-                    if ((activeRow === 0 || isExtended) && card) {
+                    if (isHeroRow(rowObj) && card) {
                         updateHeroForCard(card, activeRow === 0 ? (cIdx >= 0 ? cIdx : cardIdx) : -1);
-                    } else if (activeRow > 0 && card) {
+                    } else if (card) {
                         var rawItem = rowObj.items && rowObj.items[cIdx >= 0 ? cIdx : cardIdx];
                         updateLowerRowBackground(card, rawItem || cwItem || null);
                     }
@@ -12159,7 +12194,7 @@
 
                 var curItem = rowObj.items && rowObj.items[cardIdx];
                 var curCard = curItem && curItem.card ? curItem.card : curItem;
-                if (activeRow === 0 || isExtended) {
+                if (isHeroRow(rowObj)) {
                     if (curCard) updateHeroForCard(curCard, activeRow === 0 ? cardIdx : -1);
                 } else {
                     if (curCard) updateLowerRowBackground(curCard, curItem || null);
@@ -13330,7 +13365,8 @@
             '.tv-home__viewport{position:relative;z-index:2;width:100%;height:100%;overflow:hidden}' +
             '.tv-home__scroll{position:relative;padding:4.6em 0 8em 0;will-change:transform;-webkit-transition:-webkit-transform .34s cubic-bezier(.22,1,.36,1);transition:transform .34s cubic-bezier(.22,1,.36,1)}' +
             '.tv-home--extended{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column}' +
-            '.tv-home--extended .tv-home-hero{padding:4.8em 3.6em 1.2em 3.6em;min-height:20.2em;-webkit-flex-shrink:0;flex-shrink:0;z-index:3}' +
+            '.tv-home--extended .tv-home-hero{padding:4.8em 3.6em 1.2em 3.6em;min-height:20.2em;-webkit-flex-shrink:0;flex-shrink:0;z-index:3;-webkit-transition:opacity .28s ease,min-height .28s ease,padding .28s ease;transition:opacity .28s ease,min-height .28s ease,padding .28s ease}' +
+            '.tv-home--extended.tv-home--hero-hidden .tv-home-hero{height:0;min-height:0;padding-top:0;padding-bottom:0;opacity:0;overflow:hidden;pointer-events:none}' +
             '.tv-home--extended .tv-home__viewport{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;height:auto;overflow:hidden;z-index:2}' +
             '.tv-home--extended .tv-home__scroll{padding:.6em 0 12em 0}' +
 
