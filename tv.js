@@ -11082,6 +11082,7 @@
             var activeRow = 0;
             var heroSeq = 0;
             var heroDebounceTimer = null;
+            var lowerBgTimer = null;
             var carouselTimer = null;
             var carouselSlides = [];
             var carouselIdx = 0;
@@ -11398,7 +11399,7 @@
                     applyCachedOrFetchedTmdbMedia(card, mySeq);
                 } else {
                     if (card.backdrop_path) {
-                        var fallbackBg = resolveImgUrl(card.backdrop_path, getRequiredBackdropSize($root));
+                        var fallbackBg = resolveImgUrl(card.backdrop_path, 'w1280');
                         setHeroBackgroundSmooth(fallbackBg, !activeBgUrl);
                     }
                     heroDebounceTimer = setTimeout(function () {
@@ -11427,12 +11428,85 @@
                 });
             }
 
+            function getLampaBgMode() {
+                try {
+                    if (Lampa.Storage && typeof Lampa.Storage.field === 'function') {
+                        if (Lampa.Storage.field('background') === false) return 'off';
+                        var bt = String(Lampa.Storage.field('background_type') || 'simple');
+                        if (bt === 'poster') return 'poster';
+                        return 'native'; // 'simple' (градиент цветов) или 'complex' (градиент + боке)
+                    }
+                } catch (e) {}
+                return 'native';
+            }
+
+            function syncScrolledBackgroundClasses(isFirst) {
+                var mode = getLampaBgMode();
+                var useNative = !isFirst && mode === 'native';
+                var usePoster = !isFirst && mode === 'poster';
+                $root.toggleClass('tv-home--scrolled', !isFirst);
+                $root.toggleClass('tv-home--bg-native', useNative);
+                $root.toggleClass('tv-home--bg-poster', usePoster);
+                $('body').toggleClass('tv-home-scrolled-native', useNative);
+            }
+
+            function updateLowerRowBackground(card, extraItem) {
+                if (destroyed || paused || activeRow === 0 || !card) return;
+
+                if (lowerBgTimer) {
+                    clearTimeout(lowerBgTimer);
+                    lowerBgTimer = null;
+                }
+
+                var mode = getLampaBgMode();
+                syncScrolledBackgroundClasses(false);
+                if (mode === 'off') return;
+
+                if (mode === 'native') {
+                    // Встроенный градиент Lampa (Простой / Сложный) по цветам заставки/постера
+                    try {
+                        if (Lampa.Background && typeof Lampa.Background.change === 'function') {
+                            var imgForGrad = '';
+                            if (Lampa.Utils && typeof Lampa.Utils.cardImgBackground === 'function') {
+                                imgForGrad = Lampa.Utils.cardImgBackground(card) || '';
+                            }
+                            if (!imgForGrad) {
+                                var p = (extraItem && extraItem.still_path) || card.poster_path || card.backdrop_path || card.poster || card.img || '';
+                                if (p) imgForGrad = resolveImgUrl(p, 'w300');
+                            }
+                            Lampa.Background.change(imgForGrad);
+                        }
+                    } catch (e) {}
+                    return;
+                }
+
+                // Режим «Картинка» (poster): плавно подгружаем задник выбранной карточки
+                currentHeroCardId = null;
+                lowerBgTimer = setTimeout(function () {
+                    lowerBgTimer = null;
+                    if (destroyed || paused || activeRow === 0) return;
+                    var rawPath = card.backdrop_path ||
+                        (extraItem && extraItem.still_path) ||
+                        card.background_image ||
+                        card.poster ||
+                        card.poster_path ||
+                        card.img || '';
+                    if (!rawPath) return;
+                    var bgUrl = resolveImgUrl(rawPath, 'w1280');
+                    if (bgUrl) setHeroBackgroundSmooth(bgUrl, false);
+                }, 160);
+            }
+
             function updateVerticalScroll() {
                 if (!rows.length) return;
                 var isFirst = (activeRow === 0);
-                $root.toggleClass('tv-home--scrolled', !isFirst);
+                syncScrolledBackgroundClasses(isFirst);
 
                 if (isFirst) {
+                    if (lowerBgTimer) {
+                        clearTimeout(lowerBgTimer);
+                        lowerBgTimer = null;
+                    }
                     $scroll.css({
                         '-webkit-transform': 'translate3d(0, 0, 0)',
                         'transform': 'translate3d(0, 0, 0)'
@@ -11615,6 +11689,9 @@
 
                     if (activeRow === 0 && card) {
                         updateHeroForCard(card, cIdx >= 0 ? cIdx : cardIdx);
+                    } else if (activeRow > 0 && card) {
+                        var rawItem = rowObj.items && rowObj.items[cIdx >= 0 ? cIdx : cardIdx];
+                        updateLowerRowBackground(card, rawItem || cwItem || null);
                     }
 
                     if (activeRow >= rows.length - 2) {
@@ -11914,10 +11991,12 @@
                 updateHorizontalScroll(rowObj);
                 updateVerticalScroll();
 
+                var curItem = rowObj.items && rowObj.items[cardIdx];
+                var curCard = curItem && curItem.card ? curItem.card : curItem;
                 if (activeRow === 0) {
-                    var heroItem = rowObj.items && rowObj.items[cardIdx];
-                    var heroCard = heroItem && heroItem.card ? heroItem.card : heroItem;
-                    if (heroCard) updateHeroForCard(heroCard, cardIdx);
+                    if (curCard) updateHeroForCard(curCard, cardIdx);
+                } else {
+                    if (curCard) updateLowerRowBackground(curCard, curItem || null);
                 }
 
                 if (activeRow >= rows.length - 2) {
@@ -12153,7 +12232,7 @@
                     var firstCard = firstItem && firstItem.card ? firstItem.card : firstItem;
                     if (firstCard) updateHeroForCard(firstCard, 0);
                     setTimeout(function () {
-                        if (!destroyed && !paused) focusRowCard(0, 0);
+                        if (!destroyed && !paused && activeRow === 0) focusRowCard(0, rows[0].activeCardIdx || 0);
                     }, 30);
                 }
             }
@@ -12260,13 +12339,21 @@
             this.pause = function () {
                 paused = true;
                 stopCarousel();
-                $('body').removeClass('tv-home-active');
+                if (lowerBgTimer) {
+                    clearTimeout(lowerBgTimer);
+                    lowerBgTimer = null;
+                }
+                $('body').removeClass('tv-home-active tv-home-scrolled-native');
             };
 
             this.stop = function () {
                 paused = true;
                 stopCarousel();
-                $('body').removeClass('tv-home-active');
+                if (lowerBgTimer) {
+                    clearTimeout(lowerBgTimer);
+                    lowerBgTimer = null;
+                }
+                $('body').removeClass('tv-home-active tv-home-scrolled-native');
             };
 
             this.render = function (js) {
@@ -12282,8 +12369,12 @@
                     clearTimeout(heroDebounceTimer);
                     heroDebounceTimer = null;
                 }
+                if (lowerBgTimer) {
+                    clearTimeout(lowerBgTimer);
+                    lowerBgTimer = null;
+                }
                 activeDecodedImg = null;
-                $('body').removeClass('tv-home-active');
+                $('body').removeClass('tv-home-active tv-home-scrolled-native');
                 $root.off('wheel', onWheelHandler);
                 $root.remove();
             };
@@ -13042,12 +13133,17 @@
             '.online-empty-template>*{background:rgba(0,0,0,.3);border-radius:.3em}.online-empty-template__ico{width:4em;height:4em;margin-right:2.4em}.online-empty-template__body{height:1.7em;width:70%}.online-empty-template+.online-empty-template{margin-top:1em}' +
 
             /* --- Netflix Main Screen (Figma 169:3460 / 169:3501 / 169:3542 / 169:3663) --- */
-            'body.tv-home-active .background{opacity:0 !important;pointer-events:none !important}' +
+            'body.tv-home-active:not(.tv-home-scrolled-native) .background{opacity:0 !important;pointer-events:none !important}' +
+            'body.tv-home-active.tv-home-scrolled-native .background{opacity:1 !important;-webkit-transition:opacity .45s ease;transition:opacity .45s ease}' +
             'body.tv-home-active .wrap__content{padding-top:0 !important}' +
             'body.tv-home-active .head{background:-webkit-linear-gradient(top,rgba(13,14,17,.78) 0%,rgba(13,14,17,0) 100%) !important;background:linear-gradient(180deg,rgba(13,14,17,.78) 0%,rgba(13,14,17,0) 100%) !important;z-index:20}' +
-            '.tv-home{position:relative;width:100%;height:100vh;background:#0d0e11;color:#fff;overflow:hidden;z-index:1}' +
-            '.tv-home__bg{position:absolute;top:0;left:0;right:0;height:78vh;overflow:hidden;z-index:0;pointer-events:none;-webkit-transition:opacity .45s ease;transition:opacity .45s ease}' +
-            '.tv-home--scrolled .tv-home__bg{opacity:.14}' +
+            '.tv-home{position:relative;width:100%;height:100vh;background:#0d0e11;color:#fff;overflow:hidden;z-index:1;-webkit-transition:background-color .4s ease;transition:background-color .4s ease}' +
+            '.tv-home.tv-home--bg-native{background:transparent}' +
+            '.tv-home__bg{position:absolute;top:0;left:0;right:0;height:78vh;overflow:hidden;z-index:0;pointer-events:none;-webkit-transition:opacity .45s ease,height .45s ease;transition:opacity .45s ease,height .45s ease}' +
+            '.tv-home--scrolled .tv-home__bg{opacity:0}' +
+            '.tv-home--scrolled.tv-home--bg-poster .tv-home__bg{height:100vh;opacity:.48}' +
+            '.tv-home--scrolled.tv-home--bg-poster .tv-home__bg-grad-x{background:-webkit-linear-gradient(left,rgba(13,14,17,.82) 0%,rgba(13,14,17,.58) 50%,rgba(13,14,17,.45) 100%);background:linear-gradient(90deg,rgba(13,14,17,.82) 0%,rgba(13,14,17,.58) 50%,rgba(13,14,17,.45) 100%)}' +
+            '.tv-home--scrolled.tv-home--bg-poster .tv-home__bg-grad-y{background:-webkit-linear-gradient(top,rgba(13,14,17,.55) 0%,rgba(13,14,17,.35) 50%,rgba(13,14,17,.82) 100%);background:linear-gradient(180deg,rgba(13,14,17,.55) 0%,rgba(13,14,17,.35) 50%,rgba(13,14,17,.82) 100%)}' +
             '.tv-home__bg-img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;opacity:0;-webkit-transition:opacity .65s ease;transition:opacity .65s ease;will-change:opacity}' +
             '.tv-home__bg-img.is-ready{opacity:1}' +
             '.tv-home__bg-img.is-fading{opacity:0 !important}' +
