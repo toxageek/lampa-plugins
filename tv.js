@@ -973,6 +973,54 @@
             uk: 'Розширений (Netflix)',
             en: 'Extended (Netflix)',
             be: 'Пашыраны (Netflix)'
+        },
+        tv_audience_rating: {
+            ru: 'Оценка зрителей',
+            uk: 'Оцінка глядачів',
+            en: 'Audience rating',
+            be: 'Ацэнка гледачоў'
+        },
+        tv_votes_word: {
+            ru: 'оценок',
+            uk: 'оцінок',
+            en: 'votes',
+            be: 'ацэнак'
+        },
+        tv_bg_trailer_badge: {
+            ru: 'Фоновый трейлер',
+            uk: 'Фоновий трейлер',
+            en: 'Background trailer',
+            be: 'Фонавы трэйлер'
+        },
+        tv_watched_label: {
+            ru: 'Просмотрено',
+            uk: 'Переглянуто',
+            en: 'Watched',
+            be: 'Прагледжана'
+        },
+        tv_left_min_prefix: {
+            ru: 'Осталось',
+            uk: 'Залишилось',
+            en: 'Left',
+            be: 'Засталося'
+        },
+        tv_seasons_and_eps: {
+            ru: 'Сезоны и серии',
+            uk: 'Сезони та серії',
+            en: 'Seasons & episodes',
+            be: 'Сезоны і серыі'
+        },
+        tv_status_label: {
+            ru: 'Статус',
+            uk: 'Статус',
+            en: 'Status',
+            be: 'Статус'
+        },
+        tv_episodes_heading: {
+            ru: 'Серии',
+            uk: 'Серії',
+            en: 'Episodes',
+            be: 'Серыі'
         }
     };
 
@@ -1158,7 +1206,55 @@
             shortDate = Lampa.Utils.parseTime(airDateStr)['short'] || '';
         } catch (e) {}
         if (!shortDate) shortDate = airDateStr;
-        return nextLabel + ': ' + shortDate + ' / ' + leftLabel + ': ' + days;
+        return nextLabel + ': ' + shortDate + ' • ' + leftLabel + ': ' + days;
+    }
+
+    function pluralSlavic(n, one, few, many) {
+        var abs = Math.abs(parseInt(n, 10) || 0) % 100;
+        var mod10 = abs % 10;
+        if (abs > 10 && abs < 20) return many;
+        if (mod10 === 1) return one;
+        if (mod10 >= 2 && mod10 <= 4) return few;
+        return many;
+    }
+
+    function formatSeasonsCount(n) {
+        var num = parseInt(n, 10) || 0;
+        if (!num) return '';
+        var lang = String(Lampa.Storage.get('language', 'ru') || 'ru').slice(0, 2).toLowerCase();
+        if (lang === 'en') return num + (num === 1 ? ' season' : ' seasons');
+        if (lang === 'uk') return num + ' ' + pluralSlavic(num, 'сезон', 'сезони', 'сезонів');
+        if (lang === 'be') return num + ' ' + pluralSlavic(num, 'сезон', 'сезоны', 'сезонаў');
+        return num + ' ' + pluralSlavic(num, 'сезон', 'сезона', 'сезонов');
+    }
+
+    function formatEpisodesCount(n) {
+        var num = parseInt(n, 10) || 0;
+        if (!num) return '';
+        var lang = String(Lampa.Storage.get('language', 'ru') || 'ru').slice(0, 2).toLowerCase();
+        if (lang === 'en') return num + (num === 1 ? ' episode' : ' episodes');
+        if (lang === 'uk') return num + ' ' + pluralSlavic(num, 'серія', 'серії', 'серій');
+        if (lang === 'be') return num + ' ' + pluralSlavic(num, 'серыя', 'серыі', 'серый');
+        return num + ' ' + pluralSlavic(num, 'серия', 'серии', 'серий');
+    }
+
+    function formatRuntimeText(minutes) {
+        var m = parseInt(minutes, 10) || 0;
+        if (m <= 0) return '';
+        try {
+            if (Lampa.Utils && typeof Lampa.Utils.secondsToTime === 'function') {
+                return Lampa.Utils.secondsToTime(m * 60, true);
+            }
+        } catch (e) {}
+        var h = Math.floor(m / 60);
+        var rem = m % 60;
+        if (h > 0) return h + 'ч ' + (rem ? rem + 'м' : '');
+        return rem + ' ' + t('tv_min_short');
+    }
+
+    function isOngoingStatus(status) {
+        var s = String(status || '').toLowerCase();
+        return s === 'returning series' || s === 'in production' || s === 'planned' || s === 'pilot' || s === 'ongoing';
     }
 
     function fetchTmdbSeasonEpisodes(movie, seasonNum, preferEpisodeGroups, net, cacheObj, cb) {
@@ -3642,7 +3738,7 @@
     function updateRightColumnRatings($root, movie, fullData) {
         if (!$root || !$root.length) return;
 
-        // 1. Основной рейтинг (Shikimori для аниме при наличии плагина, иначе IMDB)
+        // 1. Основной рейтинг в монохромной строке меты (Shikimori для аниме, иначе IMDb, фоллбэк TMDB)
         var $rateBox = $root.find('.tv-main-rate');
         if ($rateBox.length) {
             var score = null;
@@ -3660,13 +3756,19 @@
                 var imdb = getImdbScore(movie, $root);
                 if (imdb) {
                     score = imdb;
-                    label = 'IMDB';
+                    label = 'IMDb';
                 }
             }
 
+            if (!score && movie && movie.vote_average && parseFloat(movie.vote_average) > 0) {
+                var tmdbSc = parseFloat(movie.vote_average);
+                score = tmdbSc >= 10 ? '10' : tmdbSc.toFixed(1);
+                label = 'TMDB';
+            }
+
             if (score) {
-                $rateBox.find('.tv-main-rate__score').text(score);
                 $rateBox.find('.tv-main-rate__label').text(label);
+                $rateBox.find('.tv-main-rate__score').text(score);
                 $rateBox.removeClass('hide');
             } else {
                 $rateBox.addClass('hide');
@@ -3675,9 +3777,9 @@
 
         // 2. Бейджи PG и Статус
         var showBadges = getBoolSetting('tv_show_badges', true);
-        $root.find('.tv-badges-stack').toggleClass('tv-setting-hidden', !showBadges);
+        $root.find('.full-start__pg, .full-start__status').toggleClass('tv-setting-hidden', !showBadges);
 
-        // 3. Новый рейтинг (реакции)
+        // 3. Новый рейтинг (карточка «Оценка зрителей»)
         var $newRating = $root.find('.tv-new-rating');
         if ($newRating.length) {
             var showNew = getBoolSetting('tv_show_new_rating', true) &&
@@ -3696,7 +3798,8 @@
                 $newRating.find('.tv-new-rating__pct--pos').text(calc.posPercent + '%');
                 $newRating.find('.tv-new-rating__pct--neg').text(calc.negPercent + '%');
                 $newRating.find('.tv-new-rating__bar-pos').css('width', calc.hasData ? (calc.posPercent + '%') : '0%');
-                $newRating.find('.tv-new-rating__total').text(Lampa.Utils.numberWithSpaces(calc.totalVotes));
+                var totalFormatted = Lampa.Utils.numberWithSpaces(calc.totalVotes);
+                $newRating.find('.tv-new-rating__total').text(totalFormatted + ' ' + t('tv_votes_word'));
             }
         }
     }
@@ -4130,7 +4233,7 @@
         preloadLogo.src = logoUrl;
     }
 
-    function loadTmdbImagesForCard(movie, activityObj, $activityRoot, $start, net, isDestroyedFn) {
+    function loadTmdbImagesForCard(movie, activityObj, $activityRoot, $start, net, isDestroyedFn, onSlidesUpdate) {
         var stopped = false;
         var rotateTimer = null;
         var decodeTimer = null;
@@ -4385,6 +4488,7 @@
                     currentIdx = nextIdx;
                     fadeToBg(nextUrl, decodedImg, function () {
                         if (stopped || isDestroyedFn()) return;
+                        if (typeof onSlidesUpdate === 'function') onSlidesUpdate(currentIdx, slides.length);
                         warmNext(currentIdx);
                         scheduleNext(TMDB_BACKDROP_ROTATE_MS + 680);
                     });
@@ -4399,6 +4503,7 @@
             }
 
             // Стандартный фон остаётся первым; заранее скачиваем и декодируем второй слайд и меняем через 5 сек
+            if (typeof onSlidesUpdate === 'function') onSlidesUpdate(0, slides.length);
             warmNext(0);
             var elapsed = Date.now() - openedAt;
             var firstDelay = Math.max(1500, TMDB_BACKDROP_ROTATE_MS - elapsed);
@@ -4444,15 +4549,23 @@
         return { destroy: cleanupSlideshow };
     }
 
-    function BackgroundTrailer(activityObj, fullLink, $activityRoot, fullData) {
+    function BackgroundTrailer(activityObj, fullLink, $activityRoot, fullData, onPlayingChange) {
         var self = this;
         var destroyed = false;
         var finished = false;
         var scrolledDown = false;
         var isPlaying = false;
         var isPausedByScroll = false;
+        var isVisiblyShown = false;
         var seekAdjusted = false;
         var frameReady = false;
+
+        function notifyVisible(vis) {
+            var next = !!vis;
+            if (next === isVisiblyShown) return;
+            isVisiblyShown = next;
+            if (typeof onPlayingChange === 'function') onPlayingChange(isVisiblyShown);
+        }
         var startTimer = null;
         var showTimer = null;
         var watchdogTimer = null;
@@ -4536,6 +4649,7 @@
             clearTimeout(startTimer);
             if (markFinished) finished = true;
             getBgEl().removeClass('tv-bg--hidden');
+            notifyVisible(false);
             cleanupCurrentPlayer();
         }
 
@@ -4543,6 +4657,7 @@
             clearTimeout(startTimer);
             clearTimeout(showTimer);
             getBgEl().removeClass('tv-bg--hidden');
+            notifyVisible(false);
             if ($layer) {
                 $layer.removeClass('tv-bg-trailer--visible').addClass('tv-bg-trailer--paused');
             }
@@ -4583,6 +4698,7 @@
                 }
                 if ($layer) $layer.removeClass('tv-bg-trailer--paused').addClass('tv-bg-trailer--visible');
                 getBgEl().addClass('tv-bg--hidden');
+                notifyVisible(true);
             }, 450);
         }
 
@@ -4823,14 +4939,21 @@
         var epScroll = new Lampa.Scroll({ horizontal: true, step: 380, nopadding: true });
         var $html = $('<div class="items-line tv-series-choice">' +
             '<div class="tv-series-choice__header">' +
+            '<div class="tv-series-choice__left">' +
+            '<div class="tv-series-choice__title">' + escapeHtml(t('tv_episodes_heading')) + '</div>' +
+            '<div class="tv-series-choice__seasons"></div>' +
             '<div class="tv-pill tv-pill--season selector"><span class="tv-pill__text">' + escapeHtml(t('tv_loading_filmix')) + '</span><span class="tv-pill__chev">' + SVG.chevron + '</span></div>' +
-            '<div class="tv-pill tv-pill--voice selector hide"><span class="tv-pill__muted">' + escapeHtml(t('tv_voice_label')) + '</span><span class="tv-pill__voice-name"></span><span class="tv-pill__dot">●</span><span class="tv-pill__quality"></span><span class="tv-pill__chev">' + SVG.chevron + '</span></div>' +
-            '<div class="tv-pill tv-pill--fx selector">' + SVG.filter + '</div>' +
+            '</div>' +
+            '<div class="tv-series-choice__right">' +
+            '<div class="tv-pill tv-pill--voice selector hide"><span class="tv-pill__voice-name"></span><span class="tv-pill__chev">' + SVG.chevron + '</span></div>' +
+            '<div class="tv-pill tv-pill--fx selector"><span class="tv-pill__fx-ico">' + SVG.filter + '</span><span class="tv-pill__fx-name">' + escapeHtml(t('tv_filmix_name')) + '</span><span class="tv-pill__dot hide">•</span><span class="tv-pill__quality hide"></span></div>' +
+            '</div>' +
             '</div>' +
             '<div class="tv-series-choice__cards"></div>' +
             '</div>');
 
         var $header = $html.find('.tv-series-choice__header');
+        var $seasonsWrap = $html.find('.tv-series-choice__seasons');
         var $seasonPill = $html.find('.tv-pill--season');
         var $voicePill = $html.find('.tv-pill--voice');
         var $fxPill = $html.find('.tv-pill--fx');
@@ -4864,6 +4987,44 @@
             return s.voices[selectedVoiceIdx] || s.voices[0];
         }
 
+        function selectSeasonByIndex(index, keepHeaderFocus) {
+            if (!parsedPost || !parsedPost.seasons || !parsedPost.seasons[index]) return;
+            selectedSeasonIdx = index;
+            var curSeason = getCurrentSeason();
+
+            function applySeasonSelection() {
+                var savedVoice = Filmix.getChoice(movie.id).voice_name;
+                var vm = Filmix.findVoiceInSeason(curSeason, savedVoice);
+                selectedVoiceIdx = vm ? vm.index : 0;
+                var savePatch = {
+                    season: selectedSeasonIdx,
+                    voice: selectedVoiceIdx,
+                    voice_name: vm ? vm.voice.name : savedVoice
+                };
+                if (parsedPost.provider !== 'bwa') savePatch.filmix_id = parsedPost.id;
+                Filmix.saveChoice(movie.id, savePatch);
+                updatePillsUI();
+                renderCards();
+                notifyChange();
+                if (keepHeaderFocus && Lampa.Controller.enabled().name === ctrlName) {
+                    var $activeTab = $seasonsWrap.find('.tv-season-tab[data-season-idx="' + selectedSeasonIdx + '"]');
+                    if ($activeTab.length) lastHeaderEl = $activeTab[0];
+                    refreshControllerCollection();
+                }
+            }
+
+            if (parsedPost.provider === 'bwa' && curSeason && !curSeason.bwaLoaded) {
+                $voicePill.find('.tv-pill__voice-name').text(t('tv_loading_bwa'));
+                netBwaSeason.clear();
+                BwaFallback.loadSeason(movie, parsedPost, selectedSeasonIdx, netBwaSeason, function () {
+                    if (destroyed) return;
+                    applySeasonSelection();
+                });
+            } else {
+                applySeasonSelection();
+            }
+        }
+
         function updatePillsUI() {
             var s = getCurrentSeason();
             var v = getCurrentVoice();
@@ -4872,27 +5033,78 @@
                 var emptyLabel = (parsedPost && !parsedPost.isSerial && parsedPost.movies && parsedPost.movies.length)
                     ? t('tv_filmix_watch')
                     : (BwaFallback.isInstalled() ? t('tv_not_found_sources') : t('tv_not_found_filmix'));
+                $seasonsWrap.empty().addClass('hide');
+                $seasonPill.removeClass('hide').addClass('selector');
                 $seasonPill.find('.tv-pill__text').text(emptyLabel);
                 $seasonPill.find('.tv-pill__chev').addClass('hide');
                 $voicePill.addClass('hide');
+                $fxPill.find('.tv-pill__fx-name').text(t('tv_filmix_name'));
+                $fxPill.find('.tv-pill__dot, .tv-pill__quality').addClass('hide');
                 return;
             }
 
-            $seasonPill.find('.tv-pill__text').text(s.label);
-            $seasonPill.find('.tv-pill__chev').removeClass('hide');
+            // Если сезонов <= 6 — показываем инлайн-табы («Сезон 1», «Сезон 2», «Сезон 3») как в Figma; иначе компактный селектор
+            if (parsedPost.seasons.length <= 6) {
+                $seasonPill.addClass('hide').removeClass('selector');
+                $seasonsWrap.removeClass('hide').empty();
+                for (var si = 0; si < parsedPost.seasons.length; si++) {
+                    (function (seasonObj, idx) {
+                        var isAct = idx === selectedSeasonIdx;
+                        var $tab = $('<div class="tv-season-tab selector' + (isAct ? ' tv-season-tab--active' : '') + '" data-season-idx="' + idx + '">' + escapeHtml(seasonObj.label) + '</div>');
+                        $tab.on('hover:focus hover:hover hover:touch', function () {
+                            activeRow = 0;
+                            lastHeaderEl = $tab[0];
+                            if (callbacks.onActive) callbacks.onActive();
+                        }).on('hover:enter', function () {
+                            if (idx === selectedSeasonIdx) return;
+                            selectSeasonByIndex(idx, true);
+                        });
+                        $seasonsWrap.append($tab);
+                    })(parsedPost.seasons[si], si);
+                }
+            } else {
+                $seasonsWrap.empty().addClass('hide');
+                $seasonPill.removeClass('hide').addClass('selector');
+                $seasonPill.find('.tv-pill__text').text(s.label);
+                $seasonPill.find('.tv-pill__chev').removeClass('hide');
+            }
+
+            var qLabel = v ? formatQualityBadge(v.maxQuality) : '';
+            var srcLabel = (parsedPost.provider === 'bwa' && parsedPost.sourceName)
+                ? parsedPost.sourceName
+                : t('tv_filmix_name');
+            $fxPill.find('.tv-pill__fx-name').text(srcLabel);
+            $fxPill.find('.tv-pill__dot').toggleClass('hide', !qLabel);
+            $fxPill.find('.tv-pill__quality').text(qLabel).toggleClass('hide', !qLabel);
 
             if (v) {
-                var qLabel = formatQualityBadge(v.maxQuality);
-                var voiceDisplay = parsedPost.provider === 'bwa' && parsedPost.sourceName
-                    ? (v.name + ' (' + parsedPost.sourceName + ')')
-                    : v.name;
                 $voicePill.removeClass('hide');
-                $voicePill.find('.tv-pill__voice-name').text(voiceDisplay);
-                $voicePill.find('.tv-pill__dot').toggleClass('hide', !qLabel);
-                $voicePill.find('.tv-pill__quality').text(qLabel).toggleClass('hide', !qLabel);
+                $voicePill.find('.tv-pill__voice-name').text(v.name);
             } else {
                 $voicePill.addClass('hide');
             }
+        }
+
+        function formatEpShortDate(airDate) {
+            if (!airDate) return '';
+            try {
+                var parsed = Lampa.Utils.parseTime(airDate);
+                if (parsed && parsed['short']) return parsed['short'];
+            } catch (e) {}
+            return '';
+        }
+
+        function buildEpisodeMetaLine(airDateStr, runtime, percent, isMarked) {
+            var parts = [];
+            var dt = formatEpShortDate(airDateStr);
+            if (dt) parts.push(dt);
+            if (isMarked || percent >= 90) {
+                parts.push(t('tv_watched_label'));
+            } else if (percent > 0 && runtime > 0) {
+                var leftMin = Math.max(1, Math.round(runtime * (100 - percent) / 100));
+                parts.push(t('tv_left_min_prefix') + ' ' + leftMin + ' ' + t('tv_min_short'));
+            }
+            return parts.join(' • ');
         }
 
         function fetchTmdbSeason(seasonNum, cb) {
@@ -4955,21 +5167,29 @@
                 var tmdbEp = tmdbMap[ep.episode] || null;
                 var tl = getEpisodeTimeline(movie, ep.season, ep.episode);
                 var percent = tl && tl.percent ? Math.min(100, Math.max(0, Math.round(tl.percent))) : 0;
-                if (!percent && Filmix.isEpisodeMarked(movie, ep.season, ep.episode, voiceObj.name)) {
+                var isMarked = Filmix.isEpisodeMarked(movie, ep.season, ep.episode, voiceObj.name);
+                if (!percent && isMarked) {
                     percent = 100;
                 }
 
                 var runtime = (tmdbEp && tmdbEp.runtime) || (movie.episode_run_time && movie.episode_run_time[0]) || 0;
-                var epTitle = t('tv_episode_upper') + ' ' + ep.episode + (tmdbEp && tmdbEp.name ? ' • ' + tmdbEp.name : '');
+                var airDate = (tmdbEp && tmdbEp.air_date) ? String(tmdbEp.air_date) : '';
+                var epTitle = (tmdbEp && tmdbEp.name)
+                    ? (ep.episode + '. ' + tmdbEp.name)
+                    : (t('tv_episode_upper') + ' ' + ep.episode);
+                var metaLine = buildEpisodeMetaLine(airDate, runtime, percent, isMarked);
+                var codeText = 'S' + ep.season + ' • E' + ep.episode;
 
-                var $card = $('<div class="tv-ep-card selector" data-season="' + ep.season + '" data-episode="' + ep.episode + '">' +
+                var $card = $('<div class="tv-ep-card selector" data-season="' + ep.season + '" data-episode="' + ep.episode + '" data-runtime="' + runtime + '" data-air="' + escapeHtml(airDate) + '">' +
                     '<div class="tv-ep-card__thumb">' +
                     '<img class="tv-ep-card__img" alt="">' +
                     '<div class="tv-ep-card__shade"></div>' +
                     (runtime ? '<div class="tv-ep-card__duration">' + runtime + ' ' + escapeHtml(t('tv_min_short')) + '</div>' : '') +
+                    '<div class="tv-ep-card__code">' + escapeHtml(codeText) + '</div>' +
                     '<div class="tv-ep-card__progress' + (percent > 0 ? '' : ' hide') + '"><div class="tv-ep-card__progress-fill" style="width:' + percent + '%"></div></div>' +
                     '</div>' +
                     '<div class="tv-ep-card__title">' + escapeHtml(epTitle) + '</div>' +
+                    '<div class="tv-ep-card__meta' + (metaLine ? '' : ' hide') + '">' + escapeHtml(metaLine) + '</div>' +
                     '</div>');
 
                 var imgEl = $card.find('img')[0];
@@ -5058,21 +5278,27 @@
 
                     (function (tmdbItem) {
                         var days = formatDaysLeft(tmdbItem.air_date);
-                        var badgeText = '';
+                        var shortDt = formatEpShortDate(tmdbItem.air_date);
+                        var centerText = '';
                         if (days !== null && days > 0) {
-                            badgeText = t('tv_days_left') + ': ' + days;
-                        } else if (tmdbItem.air_date) {
-                            badgeText = Lampa.Utils.parseTime(tmdbItem.air_date).short;
+                            centerText = t('tv_days_left') + ': ' + days;
+                        } else if (shortDt) {
+                            centerText = shortDt;
                         }
-                        var upTitle = t('tv_episode_upper') + ' ' + tmdbItem.episode_number + (tmdbItem.name ? ' • ' + tmdbItem.name : '');
+                        var upTitle = tmdbItem.name
+                            ? (tmdbItem.episode_number + '. ' + tmdbItem.name)
+                            : (t('tv_episode_upper') + ' ' + tmdbItem.episode_number);
+                        var upCode = 'S' + seasonObj.num + ' • E' + tmdbItem.episode_number;
 
                         var $uCard = $('<div class="tv-ep-card tv-ep-card--upcoming selector">' +
                             '<div class="tv-ep-card__thumb">' +
                             '<img class="tv-ep-card__img" alt="">' +
                             '<div class="tv-ep-card__shade"></div>' +
-                            (badgeText ? '<div class="tv-ep-card__upcoming-badge">' + escapeHtml(badgeText) + '</div>' : '') +
+                            '<div class="tv-ep-card__code">' + escapeHtml(upCode) + '</div>' +
+                            (centerText ? '<div class="tv-ep-card__upcoming-center">' + escapeHtml(centerText) + '</div>' : '') +
                             '</div>' +
                             '<div class="tv-ep-card__title">' + escapeHtml(upTitle) + '</div>' +
+                            '<div class="tv-ep-card__meta' + (shortDt ? '' : ' hide') + '">' + escapeHtml(shortDt) + '</div>' +
                             '</div>');
 
                         var uImg = $uCard.find('img')[0];
@@ -5109,10 +5335,21 @@
         }
 
         function refreshControllerCollection() {
-            var $targetWrap = (activeRow === 1 && epScroll.body().find('.selector').length) ? epScroll.render() : $header;
-            var targetEl = (activeRow === 1 && epScroll.body().find('.selector').length)
-                ? (lastCardEl || epScroll.body().find('.selector')[0])
-                : (lastHeaderEl || $header.find('.selector:not(.hide)')[0]);
+            var hasCards = epScroll.body().find('.selector').length > 0;
+            var $targetWrap = (activeRow === 1 && hasCards) ? epScroll.render() : $header;
+            var targetEl = null;
+
+            if (activeRow === 1 && hasCards) {
+                targetEl = (lastCardEl && document.body.contains(lastCardEl))
+                    ? lastCardEl
+                    : epScroll.body().find('.selector')[0];
+            } else {
+                if (lastHeaderEl && document.body.contains(lastHeaderEl) && !$(lastHeaderEl).hasClass('hide') && $(lastHeaderEl).hasClass('selector')) {
+                    targetEl = lastHeaderEl;
+                } else {
+                    targetEl = $seasonsWrap.find('.tv-season-tab--active.selector')[0] || $header.find('.selector:not(.hide)')[0];
+                }
+            }
 
             Lampa.Controller.collectionSet($targetWrap);
             Lampa.Controller.collectionFocus(targetEl || false, $targetWrap);
@@ -5144,35 +5381,7 @@
                 title: t('tv_season_short'),
                 items: items,
                 onSelect: function (item) {
-                    selectedSeasonIdx = item.index;
-                    var curSeason = getCurrentSeason();
-
-                    function applySeasonSelection() {
-                        var savedVoice = Filmix.getChoice(movie.id).voice_name;
-                        var vm = Filmix.findVoiceInSeason(curSeason, savedVoice);
-                        selectedVoiceIdx = vm ? vm.index : 0;
-                        var savePatch = {
-                            season: selectedSeasonIdx,
-                            voice: selectedVoiceIdx,
-                            voice_name: vm ? vm.voice.name : savedVoice
-                        };
-                        if (parsedPost.provider !== 'bwa') savePatch.filmix_id = parsedPost.id;
-                        Filmix.saveChoice(movie.id, savePatch);
-                        updatePillsUI();
-                        renderCards();
-                        notifyChange();
-                    }
-
-                    if (parsedPost.provider === 'bwa' && curSeason && !curSeason.bwaLoaded) {
-                        $voicePill.find('.tv-pill__voice-name').text(t('tv_loading_bwa'));
-                        netBwaSeason.clear();
-                        BwaFallback.loadSeason(movie, parsedPost, selectedSeasonIdx, netBwaSeason, function () {
-                            if (destroyed) return;
-                            applySeasonSelection();
-                        });
-                    } else {
-                        applySeasonSelection();
-                    }
+                    selectSeasonByIndex(item.index, false);
                     self.toggle();
                 },
                 onBack: function () {
@@ -5274,12 +5483,17 @@
                 var $c = $(this);
                 var sNum = parseInt($c.attr('data-season'), 10);
                 var eNum = parseInt($c.attr('data-episode'), 10);
+                var runtime = parseInt($c.attr('data-runtime'), 10) || 0;
+                var airDate = $c.attr('data-air') || '';
                 var tl = getEpisodeTimeline(movie, sNum, eNum);
                 var pct = tl && tl.percent ? Math.min(100, Math.max(0, Math.round(tl.percent))) : 0;
-                if (!pct && Filmix.isEpisodeMarked(movie, sNum, eNum, voiceName)) pct = 100;
+                var isMarked = Filmix.isEpisodeMarked(movie, sNum, eNum, voiceName);
+                if (!pct && isMarked) pct = 100;
                 var $prog = $c.find('.tv-ep-card__progress');
                 $prog.toggleClass('hide', pct <= 0);
                 $prog.find('.tv-ep-card__progress-fill').css('width', pct + '%');
+                var metaText = buildEpisodeMetaLine(airDate, runtime, pct, isMarked);
+                $c.find('.tv-ep-card__meta').text(metaText).toggleClass('hide', !metaText);
             });
         };
 
@@ -5380,19 +5594,38 @@
         var $tags = $descr.find('.full-descr__tags');
         var media = isSerialMovie(movie) ? 'tv' : 'movie';
 
-        // Переносим .full-descr__details в отдельную правую колонку (как в Figma)
+        // Переносим .full-descr__details в отдельную правую стеклянную карточку фактов (Figma 181:3460)
         var $right = $descr.find('.tv-descr__right');
         if (!$right.length) {
             $right = $('<div class="tv-descr__right"></div>');
             $descr.append($right);
         }
         if ($details.length) {
+            // Дополняем карточку фактов сезонами/сериями и статусом для сериалов, если ещё нет
+            if (isSerialMovie(movie)) {
+                var sCnt = parseInt(movie.number_of_seasons, 10) || 0;
+                var eCnt = parseInt(movie.number_of_episodes, 10) || 0;
+                if ((sCnt || eCnt) && !$details.find('.tv-fact--seasons').length) {
+                    var seParts = [];
+                    if (sCnt) seParts.push(formatSeasonsCount(sCnt));
+                    if (eCnt) seParts.push(formatEpisodesCount(eCnt));
+                    $details.append('<div class="full-descr__info tv-fact--seasons"><div class="full-descr__info-name">' +
+                        escapeHtml(t('tv_seasons_and_eps')) + '</div><div class="full-descr__info-body">' +
+                        escapeHtml(seParts.join(' • ')) + '</div></div>');
+                }
+                if (movie.status && !$details.find('.tv-fact--status').length) {
+                    var stKey = 'tv_status_' + String(movie.status).toLowerCase().replace(/ /g, '_');
+                    var stText = t(stKey, movie.status);
+                    $details.append('<div class="full-descr__info tv-fact--status"><div class="full-descr__info-name">' +
+                        escapeHtml(t('tv_status_label')) + '</div><div class="full-descr__info-body">' +
+                        escapeHtml(stText) + '</div></div>');
+                }
+            }
             $right.append($details);
         }
 
-        // Создаём блок жанров (раскрытых) + свёрнутых остальных тегов (Производство, Теги)
+        // Создаём блок жанров (раскрытых) + остальных тегов (Производство, Теги) в едином стиле стеклянных чипов
         var $tagsArea = $('<div class="tv-descr__tags-area"></div>');
-        var $genresLabel = $('<div class="tv-descr__genres-label">' + escapeHtml(Lampa.Lang.translate('full_genre')) + '</div>');
         var $tagsRow = $('<div class="tv-descr__tags-row"></div>');
         var $genresGroup = $('<div class="tv-descr__genres-list"></div>');
         var $otherTagsGroup = $('<div class="tv-descr__other-tags"></div>');
@@ -5434,7 +5667,6 @@
         $tags.remove();
 
         if ($genresGroup.children().length) {
-            $tagsArea.append($genresLabel);
             $tagsRow.append($genresGroup);
         }
         if ($otherTagsGroup.children().length) {
@@ -5460,23 +5692,57 @@
         if (!$start.length) return;
 
         $start.addClass('tv-card');
-        $activityRoot.find('.full-start__background').addClass('tv-card__background');
+        var $bgEl = $activityRoot.find('.full-start__background').addClass('tv-card__background');
+        if (!$activityRoot.find('.tv-card__scrim').length) {
+            var $scrim = $('<div class="tv-card__scrim"><div class="tv-card__scrim-x"></div><div class="tv-card__scrim-y"></div></div>');
+            if ($bgEl.length) $bgEl.after($scrim);
+            else $activityRoot.prepend($scrim);
+        }
 
-        // 1. Форматируем .full-start-new__head под Figma: "2014 — США, Великобритания"
+        // Активируем прозрачную шапку и чистый фон #111214 (в стиле новой главной)
+        try {
+            var curAct = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
+            if (!curAct || curAct.activity === e.object.activity) {
+                $('body').removeClass('tv-home-active tv-home-scrolled-native').addClass('tv-full-active');
+            }
+        } catch (errAct) {}
+
+        // 1. Верхняя строка Eyebrow (Figma 181:3460): [ОНГОИНГ] США, Великобритания • Криминал • Драма
         var release = String(movie.release_date || movie.first_air_date || '');
         var year = release ? release.slice(0, 4) : '';
         var countries = (Lampa.Api && Lampa.Api.sources && Lampa.Api.sources.tmdb && Lampa.Api.sources.tmdb.parseCountries)
             ? Lampa.Api.sources.tmdb.parseCountries(movie)
             : (movie.production_countries || []).map(function (c) { return c.name || c.iso_3166_1; });
 
-        var headHtml = '';
-        if (year) headHtml += '<span>' + escapeHtml(year) + '</span>';
-        if (countries && countries.length) {
-            headHtml += (year ? ' — ' : '') + escapeHtml(countries.slice(0, 5).join(', '));
+        var genreNames = [];
+        if (Array.isArray(movie.genres)) {
+            for (var gIdx = 0; gIdx < movie.genres.length && genreNames.length < 3; gIdx++) {
+                if (movie.genres[gIdx] && movie.genres[gIdx].name) {
+                    genreNames.push(Lampa.Utils.capitalizeFirstLetter(movie.genres[gIdx].name));
+                }
+            }
         }
-        if (headHtml) {
-            $start.find('.full-start-new__head').removeClass('hide').html(headHtml);
+
+        var eyebrowParts = [];
+        if (countries && countries.length) eyebrowParts.push(countries.slice(0, 2).join(', '));
+        for (var gnIdx = 0; gnIdx < genreNames.length; gnIdx++) {
+            eyebrowParts.push(genreNames[gnIdx]);
         }
+
+        var $statusEl = $start.find('.full-start__status');
+        if ($statusEl.length) {
+            $statusEl.toggleClass('tv-status--ongoing', isOngoingStatus(movie.status));
+        }
+
+        var $eyebrowText = $start.find('.tv-card-eyebrow__text');
+        if (eyebrowParts.length) {
+            $eyebrowText.text(eyebrowParts.join(' • ')).removeClass('hide');
+        } else {
+            $eyebrowText.addClass('hide');
+        }
+
+        var hasVisibleStatus = $statusEl.length && !$statusEl.hasClass('hide') && $.trim($statusEl.text()).length > 0;
+        $start.find('.tv-card-eyebrow').toggleClass('hide', !hasVisibleStatus && !eyebrowParts.length);
 
         // 2. Скрываем стандартную кнопку .button--play и .button--priority (перенесены в Options)
         $start.find('.button--play').removeClass('selector').addClass('hide');
@@ -5493,58 +5759,87 @@
             $btnContainer.prepend($fxSrcBtn);
         }
 
-        // 3. Настраиваем главную кнопку воспроизведения (.button--tv-play)
+        // 3. Монохромная строка меты (IMDb • 8.3 | 2025 • 3 сезона • 21 серия | 18+ | 4K), строка следующей серии и синопсис
         var serial = isSerialMovie(movie);
         var cardDestroyed = false;
         var tmdbDetailsNet = new Lampa.Reguest();
         var tmdbGroupsNet = new Lampa.Reguest();
 
-        // 3.1. Оформляем детали под Figma (bold для цифр сезонов/серий + "Следующая: <дата> / Осталось дней: <N>")
-        var $detailsEl = $start.find('.full-start-new__details');
-        var seasonsLbl = Lampa.Lang.translate('title_seasons') || 'Сезоны';
-        var episodesLbl = Lampa.Lang.translate('title_episodes') || 'Серии';
-        var nextLblPrefix = (Lampa.Lang.translate('full_next_episode') || 'Следующая') + ':';
-        var displayedSeasons = 0;
-        var displayedEpisodes = 0;
+        var $metaYear = $start.find('.tv-card-meta__year');
+        var $metaStats = $start.find('.tv-card-meta__stats');
+        var $metaQuality = $start.find('.tv-card-meta__quality');
+        var $nextEpLine = $start.find('.tv-card-next-ep');
+        var $synopsisEl = $start.find('.tv-card-synopsis');
 
-        $detailsEl.children('span:not(.full-start-new__split)').each(function () {
-            var $sp = $(this);
-            var txt = $sp.text().trim();
-            if (txt.indexOf(seasonsLbl + ':') === 0 || txt.indexOf(episodesLbl + ':') === 0) {
-                var isSeasonsSpan = txt.indexOf(seasonsLbl + ':') === 0;
-                var colonIdx = txt.indexOf(':');
-                var labelPart = txt.slice(0, colonIdx + 1);
-                var valPart = txt.slice(colonIdx + 1).trim();
-                var numVal = parseInt(valPart, 10) || 0;
-                if (isSeasonsSpan) {
-                    $sp.addClass('tv-details__seasons');
-                    displayedSeasons = numVal;
-                } else {
-                    $sp.addClass('tv-details__episodes');
-                    displayedEpisodes = numVal;
-                }
-                if (valPart) {
-                    $sp.html(escapeHtml(labelPart) + ' <span class="tv-details__val">' + escapeHtml(valPart) + '</span>');
-                }
-            } else if (txt.indexOf(nextLblPrefix) === 0) {
-                $sp.addClass('tv-next-episode');
+        if (year) {
+            $metaYear.text(year).removeClass('hide');
+        } else {
+            $metaYear.addClass('hide');
+        }
+
+        var displayedSeasons = parseInt(movie.number_of_seasons, 10) || 0;
+        var displayedEpisodes = parseInt(movie.number_of_episodes, 10) || 0;
+
+        function renderHeroStats() {
+            var parts = [];
+            if (serial) {
+                if (displayedSeasons > 0) parts.push(formatSeasonsCount(displayedSeasons));
+                if (displayedEpisodes > 0) parts.push(formatEpisodesCount(displayedEpisodes));
+            } else if (movie.runtime > 0) {
+                var rt = formatRuntimeText(movie.runtime);
+                if (rt) parts.push(rt);
             }
-        });
+            if (!parts.length) {
+                $metaStats.empty().addClass('hide');
+                return;
+            }
+            var html = '';
+            for (var pi = 0; pi < parts.length; pi++) {
+                if (pi > 0 || year) html += '<span class="tv-card-meta__dot">•</span>';
+                html += '<span>' + escapeHtml(parts[pi]) + '</span>';
+            }
+            $metaStats.html(html).removeClass('hide');
+        }
+
+        renderHeroStats();
+
+        function setQualityChip(qVal) {
+            if (!qVal || !$metaQuality.length) return;
+            var cleaned = String(qVal).toUpperCase();
+            if (!cleaned) return;
+            $metaQuality.text(cleaned).removeClass('hide');
+        }
+
+        var initialQuality = movie.release_quality || movie.quality || '';
+        if (initialQuality) setQualityChip(initialQuality);
+
+        // Краткий синопсис (3 строки, как в Hero на главной)
+        var overviewText = String(movie.overview || '').replace(/\s+/g, ' ').trim();
+        if (overviewText) {
+            $synopsisEl.text(overviewText).removeClass('hide');
+        } else {
+            $synopsisEl.addClass('hide');
+        }
 
         function updateHeroSeasonsAndEpisodes(seasonsCount, episodesCount) {
-            if (!$detailsEl.length) return;
+            var changed = false;
             if (seasonsCount && seasonsCount > displayedSeasons) {
                 displayedSeasons = seasonsCount;
-                var $sSpan = $detailsEl.find('.tv-details__seasons').first();
-                if ($sSpan.length) {
-                    $sSpan.html(escapeHtml(seasonsLbl + ':') + ' <span class="tv-details__val">' + escapeHtml(String(displayedSeasons)) + '</span>');
-                }
+                changed = true;
             }
             if (episodesCount && episodesCount > displayedEpisodes) {
                 displayedEpisodes = episodesCount;
-                var $eSpan = $detailsEl.find('.tv-details__episodes').first();
-                if ($eSpan.length) {
-                    $eSpan.html(escapeHtml(episodesLbl + ':') + ' <span class="tv-details__val">' + escapeHtml(String(displayedEpisodes)) + '</span>');
+                changed = true;
+            }
+            if (changed) {
+                renderHeroStats();
+                // Также обновим строку в карточке фактов, если описание уже отрендерено
+                var $factSe = $activityRoot.find('.tv-fact--seasons .full-descr__info-body');
+                if ($factSe.length) {
+                    var fParts = [];
+                    if (displayedSeasons) fParts.push(formatSeasonsCount(displayedSeasons));
+                    if (displayedEpisodes) fParts.push(formatEpisodesCount(displayedEpisodes));
+                    $factSe.text(fParts.join(' • '));
                 }
             }
         }
@@ -5569,18 +5864,13 @@
             return maxS;
         }
 
+        var hasNextEpRendered = false;
         function renderNextEpisodeBadge(nextInfo) {
-            if (!nextInfo || !nextInfo.air_date || !$detailsEl.length) return;
+            if (!nextInfo || !nextInfo.air_date || !$nextEpLine.length) return;
             var text = formatNextEpisodeLine(nextInfo.air_date, nextInfo.days);
-            var $existing = $detailsEl.find('.tv-next-episode').first();
-            if ($existing.length) {
-                $existing.text(text);
-                return;
-            }
-            if ($detailsEl.children().length) {
-                $detailsEl.append('<span class="full-start-new__split">●</span>');
-            }
-            $detailsEl.append('<span class="tv-next-episode">' + escapeHtml(text) + '</span>');
+            hasNextEpRendered = true;
+            $nextEpLine.find('.tv-card-next-ep__text').text(text);
+            $nextEpLine.removeClass('hide');
         }
 
         if (serial) {
@@ -5771,7 +6061,7 @@
             seriesSection = new SeriesChoiceSection(link, movie, function () {
                 updateHeroPlayLabel();
             }, function (tmdbEps) {
-                if (cardDestroyed || $detailsEl.find('.tv-next-episode').length) return;
+                if (cardDestroyed || hasNextEpRendered) return;
                 var nextFromSeason = findNextUpcomingAirDate(movie, e.data, tmdbEps);
                 if (nextFromSeason) renderNextEpisodeBadge(nextFromSeason);
             });
@@ -5814,6 +6104,7 @@
                 if (parsed && parsed.isSerial && Array.isArray(parsed.seasons) && parsed.seasons.length) {
                     var srcSeasons = 0;
                     var srcEpisodes = 0;
+                    var bestSerialQ = 0;
                     for (var si = 0; si < parsed.seasons.length; si++) {
                         var sObj = parsed.seasons[si];
                         if (!sObj || sObj.num <= 0) continue;
@@ -5821,29 +6112,28 @@
                         var bestVoiceEps = 0;
                         if (Array.isArray(sObj.voices)) {
                             for (var vi = 0; vi < sObj.voices.length; vi++) {
-                                var vLen = (sObj.voices[vi] && Array.isArray(sObj.voices[vi].episodes)) ? sObj.voices[vi].episodes.length : 0;
+                                var vObj = sObj.voices[vi];
+                                var vLen = (vObj && Array.isArray(vObj.episodes)) ? vObj.episodes.length : 0;
                                 if (vLen > bestVoiceEps) bestVoiceEps = vLen;
+                                if (vObj && vObj.maxQuality > bestSerialQ) bestSerialQ = vObj.maxQuality;
                             }
                         }
                         srcEpisodes += bestVoiceEps;
                     }
                     updateHeroSeasonsAndEpisodes(srcSeasons, srcEpisodes);
+                    if (!initialQuality && bestSerialQ > 0) {
+                        setQualityChip(formatQualityBadge(bestSerialQ));
+                    }
                 }
             } else if (parsed && parsed.movies && parsed.movies.length) {
                 // Если у фильма не указано качество в деталях — добавим макс. качество с найденного источника
-                if (!movie.release_quality && !movie.quality) {
+                if (!initialQuality) {
                     var bestQ = 0;
                     for (var i = 0; i < parsed.movies.length; i++) {
                         if (parsed.movies[i].quality > bestQ) bestQ = parsed.movies[i].quality;
                     }
                     var qText = formatQualityBadge(bestQ);
-                    if (qText) {
-                        var $det = $start.find('.full-start-new__details');
-                        if ($det.length && !$det.find('.tv-filmix-quality').length) {
-                            if ($det.children().length) $det.append('<span class="full-start-new__split">●</span>');
-                            $det.append('<span class="tv-filmix-quality">' + escapeHtml(qText) + '</span>');
-                        }
-                    }
+                    if (qText) setQualityChip(qText);
                 }
             }
         }
@@ -5918,13 +6208,51 @@
         }
         enhanceDescriptionBlock($activityRoot, movie, descrItem);
 
-        // 8. Ротация задников (кеш 24ч, старт со стандартного), логотип (TMDB /images) и фоновый тихий трейлер (TMDB /videos)
+        // 8. Ротация задников (кеш 24ч, старт со стандартного), логотип (TMDB /images), индикатор слайдов и фоновый трейлер
+        var $mediaStatus = $start.find('.tv-card-media-status');
+        var $trailerPill = $start.find('.tv-card-trailer-pill');
+        var $slideDots = $start.find('.tv-card-slide-dots');
+        var trailerVisibleNow = false;
+        var slidesTotalCount = 0;
+
+        function syncMediaStatusVisibility() {
+            var showTrailer = trailerVisibleNow;
+            var showDots = !showTrailer && slidesTotalCount > 1;
+            $trailerPill.toggleClass('hide', !showTrailer);
+            $slideDots.toggleClass('hide', !showDots);
+            $mediaStatus.toggleClass('hide', !showTrailer && !showDots);
+        }
+
+        function updateSlideDotsUI(activeIdx, totalCount) {
+            slidesTotalCount = totalCount || 0;
+            if (slidesTotalCount <= 1) {
+                $slideDots.empty();
+                syncMediaStatusVisibility();
+                return;
+            }
+            var dotCount = Math.min(slidesTotalCount, 5);
+            var activeDot = activeIdx % dotCount;
+            if ($slideDots.children().length !== dotCount) {
+                $slideDots.empty();
+                for (var d = 0; d < dotCount; d++) {
+                    $slideDots.append('<span class="tv-card-slide-dot"></span>');
+                }
+            }
+            $slideDots.children().each(function (idx) {
+                $(this).toggleClass('is-active', idx === activeDot);
+            });
+            syncMediaStatusVisibility();
+        }
+
         var tmdbImagesNet = new Lampa.Reguest();
         var tmdbImagesCtrl = loadTmdbImagesForCard(movie, e.object, $activityRoot, $start, tmdbImagesNet, function () {
             return cardDestroyed;
-        });
+        }, updateSlideDotsUI);
 
-        var bgTrailer = new BackgroundTrailer(e.object, link, $activityRoot, e.data);
+        var bgTrailer = new BackgroundTrailer(e.object, link, $activityRoot, e.data, function (vis) {
+            trailerVisibleNow = !!vis;
+            syncMediaStatusVisibility();
+        });
         bgTrailer.start();
 
         // Возвращаем задник при скролле вниз и при необходимости подставляем отложенный series_choice
@@ -13128,9 +13456,20 @@
             '</div>' +
             '<div class="full-start-new__right tv-hero__columns">' +
             '<div class="tv-hero__left">' +
-            '<div class="full-start-new__head"></div>' +
+            '<div class="tv-card-eyebrow">' +
+            '<div class="full-start__status hide"></div>' +
+            '<div class="tv-card-eyebrow__text hide"></div>' +
+            '</div>' +
             '<div class="full-start-new__title">{title}</div>' +
-            '<div class="tv-hero__details"><div class="full-start-new__details"></div></div>' +
+            '<div class="tv-card-meta">' +
+            '<div class="tv-main-rate tv-card-chip tv-card-chip--rate hide"><span class="tv-main-rate__label"></span><span class="tv-main-rate__sep">•</span><span class="tv-main-rate__score"></span></div>' +
+            '<span class="tv-card-meta__year hide"></span>' +
+            '<span class="tv-card-meta__stats hide"></span>' +
+            '<div class="full-start__pg tv-card-chip hide"></div>' +
+            '<span class="tv-card-chip tv-card-meta__quality hide"></span>' +
+            '</div>' +
+            '<div class="tv-card-next-ep hide"><span class="tv-card-next-ep__dot"></span><span class="tv-card-next-ep__text"></span></div>' +
+            '<div class="tv-card-synopsis hide"></div>' +
             '<div class="full-start-new__buttons">' +
             '<div class="full-start__button selector button--tv-play">' + SVG.play + '<span>#{tv_watch}</span></div>' +
             '<div class="full-start__button selector button--book">' + SVG.book + '<span>#{settings_input_links}</span></div>' +
@@ -13140,33 +13479,35 @@
             '</div>' +
             '</div>' +
             '<div class="tv-hero__right">' +
-            '<div class="tv-hero__meta-row">' +
-            '<div class="tv-main-rate hide"><div class="tv-main-rate__score"></div><div class="tv-main-rate__label"></div></div>' +
-            '<div class="tv-badges-stack">' +
-            '<div class="full-start__pg hide"></div>' +
-            '<div class="full-start__status hide"></div>' +
+            '<div class="tv-card-media-status hide">' +
+            '<div class="tv-card-trailer-pill hide"><svg viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 1.8L10 6L2.5 10.2V1.8Z" fill="currentColor"/></svg><span>#{tv_bg_trailer_badge}</span></div>' +
+            '<div class="tv-card-slide-dots hide"></div>' +
             '</div>' +
+            '<div class="tv-new-rating tv-card-audience hide">' +
+            '<div class="tv-card-audience__top">' +
+            '<span class="tv-card-audience__title">#{tv_audience_rating}</span>' +
+            '<span class="tv-new-rating__total">0</span>' +
             '</div>' +
-            '<div class="tv-new-rating hide">' +
-            '<div class="tv-new-rating__side tv-new-rating__side--pos">' +
-            '<div class="tv-new-rating__icon">' + SVG.like + '</div>' +
-            '<div class="tv-new-rating__pct tv-new-rating__pct--pos">0%</div>' +
-            '</div>' +
-            '<div class="tv-new-rating__center">' +
             '<div class="tv-new-rating__bar">' +
             '<div class="tv-new-rating__bar-pos"></div>' +
             '</div>' +
-            '<div class="tv-new-rating__total">0</div>' +
+            '<div class="tv-card-audience__bottom">' +
+            '<div class="tv-new-rating__side tv-new-rating__side--pos">' +
+            '<span class="tv-new-rating__icon">' + SVG.like + '</span>' +
+            '<span class="tv-new-rating__pct tv-new-rating__pct--pos">0%</span>' +
             '</div>' +
             '<div class="tv-new-rating__side tv-new-rating__side--neg">' +
-            '<div class="tv-new-rating__icon">' + SVG.dislike + '</div>' +
-            '<div class="tv-new-rating__pct tv-new-rating__pct--neg">0%</div>' +
+            '<span class="tv-new-rating__pct tv-new-rating__pct--neg">0%</span>' +
+            '<span class="tv-new-rating__icon">' + SVG.dislike + '</span>' +
+            '</div>' +
             '</div>' +
             '</div>' +
             '</div>' +
             '</div>' +
             '</div>' +
             '<div class="hide tv-hidden-compat">' +
+            '<div class="full-start-new__head"></div>' +
+            '<div class="full-start-new__details"></div>' +
             '<div class="full-start__button button--play"><span>#{title_watch}</span></div>' +
             '<div class="full-start-new__reactions"><div>#{reactions_none}</div></div>' +
             '<div class="full-start-new__rate-line">' +
@@ -13191,120 +13532,189 @@
             /* --- Head Filter --- */
             '.tv-head-hidden{display:none !important}' +
 
-            /* --- Background & Trailer --- */
-            '.full-start__background.tv-card__background{left:0 !important;top:-5em !important;width:100% !important;height:105vh !important;object-fit:cover;z-index:-1 !important;-webkit-mask-image:-webkit-linear-gradient(top,#fff 48%,rgba(255,255,255,0) 98%) !important;mask-image:linear-gradient(to bottom,#fff 48%,rgba(255,255,255,0) 98%) !important;-webkit-transition:opacity .65s ease,filter .3s ease !important;transition:opacity .65s ease,filter .3s ease !important}' +
+            /* --- Full Card Global Surface & Transparent Header (Figma 181:3460) --- */
+            'body.tv-full-active .background{opacity:0 !important;pointer-events:none !important}' +
+            'body.tv-full-active .wrap__content{padding-top:0 !important;background:#111214}' +
+            'body.tv-full-active .head{background:-webkit-linear-gradient(top,rgba(17,18,20,.78) 0%,rgba(17,18,20,0) 100%) !important;background:linear-gradient(180deg,rgba(17,18,20,.78) 0%,rgba(17,18,20,0) 100%) !important;z-index:20}' +
+            'body.tv-full-active .activity--active{background:#111214}' +
+            'body.tv-full-active .activity--active .items-line__head{padding-left:3.2em;padding-right:3.2em}' +
+            'body.tv-full-active .activity--active .items-line__body>.scroll>.scroll__content{padding-left:3.2em;padding-right:3.2em}' +
+            'body.tv-full-active .activity--active .full-descr.tv-descr{padding:0 3.2em}' +
+
+            /* --- Background, Scrim & Trailer --- */
+            '.full-start__background.tv-card__background{position:absolute !important;left:0 !important;top:0 !important;width:100% !important;height:86vh !important;object-fit:cover;object-position:center 22%;z-index:0 !important;-webkit-mask-image:none !important;mask-image:none !important;-webkit-transition:opacity .65s ease,filter .35s ease !important;transition:opacity .65s ease,filter .35s ease !important;pointer-events:none}' +
             '.full-start__background.tv-card__background.loaded:not(.dim):not(.tv-bg--hidden):not(.tv-bg--fading){opacity:1 !important}' +
+            '.full-start__background.tv-card__background.dim{opacity:.14 !important;filter:blur(6px)}' +
             '.full-start__background.tv-card__background.tv-bg--fading{opacity:0 !important}' +
             '.full-start__background.tv-card__background.tv-bg--hidden{opacity:0 !important}' +
-            '.tv-bg-trailer{position:absolute;left:0;top:-5em;width:100%;height:105vh;z-index:-2;overflow:hidden;pointer-events:none;opacity:.01;-webkit-transition:opacity .7s ease;transition:opacity .7s ease;-webkit-mask-image:-webkit-linear-gradient(top,#fff 48%,rgba(255,255,255,0) 98%);mask-image:linear-gradient(to bottom,#fff 48%,rgba(255,255,255,0) 98%)}' +
-            '.tv-bg-trailer.tv-bg-trailer--visible{opacity:1;z-index:-1}' +
-            '.tv-bg-trailer.tv-bg-trailer--paused{opacity:0 !important;z-index:-2}' +
+            '.tv-card__scrim{position:absolute;left:0;top:0;width:100%;height:88vh;z-index:1;pointer-events:none}' +
+            '.tv-card__scrim-x{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(left,rgba(17,18,20,.96) 0%,rgba(17,18,20,.74) 38%,rgba(17,18,20,.16) 76%,rgba(17,18,20,.06) 100%);background:linear-gradient(90deg,rgba(17,18,20,.96) 0%,rgba(17,18,20,.74) 38%,rgba(17,18,20,.16) 76%,rgba(17,18,20,.06) 100%)}' +
+            '.tv-card__scrim-y{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(top,rgba(17,18,20,.56) 0%,rgba(17,18,20,.08) 32%,rgba(17,18,20,.88) 80%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.56) 0%,rgba(17,18,20,.08) 32%,rgba(17,18,20,.88) 80%,#111214 100%)}' +
+            '.tv-bg-trailer{position:absolute;left:0;top:0;width:100%;height:86vh;z-index:0;overflow:hidden;pointer-events:none;opacity:.01;-webkit-transition:opacity .7s ease;transition:opacity .7s ease}' +
+            '.tv-bg-trailer.tv-bg-trailer--visible{opacity:1}' +
+            '.tv-bg-trailer.tv-bg-trailer--paused{opacity:0 !important}' +
             '.tv-bg-trailer__wrap{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none}' +
             '.tv-bg-trailer__wrap iframe{position:absolute;left:50%;top:50%;border:0;display:block;pointer-events:none;-webkit-transform-origin:center center;transform-origin:center center}' +
+            'body.tv-full-active .activity--active .activity__body,body.tv-full-active .activity--active>.scroll{position:relative;z-index:2}' +
 
-            /* --- Hero Layout --- */
-            '.full-start-new.tv-card{padding-bottom:2.8em}' +
-            '.full-start-new.tv-card .full-start-new__body{min-height:76vh;height:78vh;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end}' +
+            /* --- Hero Layout (Netflix Card — Figma 181:3460) --- */
+            '.full-start-new.tv-card{position:relative;z-index:2;padding:0;margin-bottom:.6em}' +
+            '.full-start-new.tv-card .full-start-new__body{min-height:74vh;padding:5.4em 3.2em 2.8em 3.2em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;box-sizing:border-box}' +
             '.full-start-new.tv-card .tv-hero__columns{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;width:100%}' +
-            '.tv-hero__left{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;padding-right:2em}' +
-            '.tv-hero__right{-webkit-flex-shrink:0;flex-shrink:0;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;padding-bottom:.3em}' +
-            '.full-start-new.tv-card .full-start-new__head{font-size:1.22em;color:rgba(255,255,255,.68);margin-bottom:.75em;text-shadow:0 1px 6px rgba(0,0,0,.45)}' +
-            '.full-start-new.tv-card .full-start-new__head span{color:#fff}' +
-            '.full-start-new.tv-card .full-start-new__title{font-size:4.1em;font-weight:600;line-height:1.15;margin-bottom:.25em;text-shadow:0 .06em .28em rgba(0,0,0,.45);max-width:100%;-webkit-transition:opacity .22s ease,-webkit-transform .22s ease;transition:opacity .22s ease,transform .22s ease}' +
+            '.tv-hero__left{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;padding-right:2.4em;max-width:52em}' +
+            '.tv-hero__right{-webkit-flex-shrink:0;flex-shrink:0;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;padding-bottom:.2em}' +
+
+            /* Eyebrow: Red Status Pill + Countries • Genres */
+            '.tv-card-eyebrow{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-flex-wrap:wrap;flex-wrap:wrap;gap:.55em .75em;margin-bottom:.75em}' +
+            '.tv-card-eyebrow.hide{display:none}' +
+            '.full-start-new.tv-card .full-start__status{margin:0;padding:.24em .62em;border-radius:.32em;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);color:#fff;font-size:.76em;font-weight:700;letter-spacing:.06em;text-transform:uppercase;line-height:1.15;white-space:nowrap}' +
+            '.full-start-new.tv-card .full-start__status.tv-status--ongoing{background:#e50914;border-color:#e50914;color:#fff}' +
+            '.full-start-new.tv-card .full-start__status.tv-setting-hidden,.full-start-new.tv-card .full-start__pg.tv-setting-hidden{display:none !important}' +
+            '.tv-card-eyebrow__text{font-size:.94em;font-weight:500;color:rgba(255,255,255,.84);letter-spacing:.01em}' +
+
+            /* Title & TMDB Logo */
+            '.full-start-new.tv-card .full-start-new__title{font-size:3.6em;font-weight:800;line-height:1.08;letter-spacing:-.015em;margin-bottom:.32em;color:#fff;text-shadow:0 .06em .28em rgba(0,0,0,.45);max-width:100%;-webkit-transition:opacity .22s ease,-webkit-transform .22s ease;transition:opacity .22s ease,transform .22s ease}' +
             '.full-start-new.tv-card .full-start-new__title.tv-title--exiting{opacity:0;-webkit-transform:translate3d(0,-.12em,0);transform:translate3d(0,-.12em,0)}' +
             '.full-start-new.tv-card .full-start-new__title.tv-title--measure{-webkit-transition:none !important;transition:none !important}' +
-            '.full-start-new.tv-card .full-start-new__title.tv-title--logo{display:block;overflow:visible;max-height:none;-webkit-line-clamp:unset;line-clamp:unset;margin-left:0;margin-bottom:.85em;font-size:1em}' +
+            '.full-start-new.tv-card .full-start-new__title.tv-title--logo{display:block;overflow:visible;max-height:none;-webkit-line-clamp:unset;line-clamp:unset;margin-left:0;margin-bottom:.9em;font-size:1em}' +
             '.full-start-new.tv-card .full-start-new__title.tv-title--animating{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;-webkit-transition:height .42s cubic-bezier(.22,1,.36,1),margin-bottom .42s cubic-bezier(.22,1,.36,1);transition:height .42s cubic-bezier(.22,1,.36,1),margin-bottom .42s cubic-bezier(.22,1,.36,1)}' +
-            '.tv-title-logo{display:block;-webkit-flex:0 0 auto;flex:0 0 auto;max-height:10em;max-width:24em;width:auto;height:auto;object-fit:contain;object-position:left bottom;-webkit-filter:drop-shadow(0 .1em .35em rgba(0,0,0,.55));filter:drop-shadow(0 .1em .35em rgba(0,0,0,.55));opacity:0;-webkit-transform:translate3d(0,.35em,0) scale(.96);transform:translate3d(0,.35em,0) scale(.96);-webkit-transform-origin:left bottom;transform-origin:left bottom;-webkit-transition:opacity .45s cubic-bezier(.22,1,.36,1),-webkit-transform .45s cubic-bezier(.22,1,.36,1);transition:opacity .45s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1)}' +
+            '.tv-title-logo{display:block;-webkit-flex:0 0 auto;flex:0 0 auto;max-height:7.6em;max-width:25em;width:auto;height:auto;object-fit:contain;object-position:left bottom;-webkit-filter:drop-shadow(0 .1em .35em rgba(0,0,0,.55));filter:drop-shadow(0 .1em .35em rgba(0,0,0,.55));opacity:0;-webkit-transform:translate3d(0,.35em,0) scale(.96);transform:translate3d(0,.35em,0) scale(.96);-webkit-transform-origin:left bottom;transform-origin:left bottom;-webkit-transition:opacity .45s cubic-bezier(.22,1,.36,1),-webkit-transform .45s cubic-bezier(.22,1,.36,1);transition:opacity .45s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1)}' +
             '.tv-title-logo.tv-title-logo--loaded{opacity:1;-webkit-transform:translate3d(0,0,0) scale(1);transform:translate3d(0,0,0) scale(1)}' +
-            '.tv-hero__details{margin-bottom:1.2em}' +
-            '.full-start-new.tv-card .full-start-new__details{margin:0;font-size:1.1em;color:rgba(255,255,255,.95);display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.45em .75em;text-shadow:0 1px 4px rgba(0,0,0,.4)}' +
-            '.full-start-new.tv-card .full-start-new__details>*{margin:0}' +
-            '.full-start-new.tv-card .tv-details__val{font-weight:600}' +
-            '.full-start-new.tv-card .tv-next-episode{white-space:nowrap}' +
-            '.full-start-new.tv-card .full-start-new__split{font-size:.6em;color:rgba(255,255,255,.55)}' +
 
-            /* --- Hero Buttons --- */
-            '.full-start-new.tv-card .full-start-new__buttons{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.8em}' +
+            /* Monochrome Glass Meta Row */
+            '.tv-card-meta{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-flex-wrap:wrap;flex-wrap:wrap;gap:.45em .65em;margin-bottom:.75em;font-size:.94em;color:rgba(255,255,255,.86)}' +
+            '.tv-card-chip{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;padding:.24em .6em;border-radius:.38em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.30);font-size:.86em;font-weight:600;color:#fff;letter-spacing:.02em;line-height:1.15;white-space:nowrap;margin:0}' +
+            '.tv-card-chip--rate{border-color:rgba(255,255,255,.46)}' +
+            '.tv-main-rate__sep{margin:0 .38em;opacity:.6}' +
+            '.tv-main-rate__score{font-weight:700}' +
+            '.tv-card-meta__year{font-weight:700;color:#fff}' +
+            '.tv-card-meta__stats{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;color:rgba(255,255,255,.84)}' +
+            '.tv-card-meta__dot{margin:0 .48em;color:rgba(255,255,255,.45)}' +
+            '.full-start-new.tv-card .full-start__pg.tv-card-chip{margin:0;padding:.24em .6em;border-radius:.38em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.30);font-size:.86em;font-weight:600;color:#fff;line-height:1.15}' +
+
+            /* Next Episode Indicator & Short Synopsis */
+            '.tv-card-next-ep{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.45em;margin-bottom:.75em;font-size:.86em;color:rgba(255,255,255,.72);font-weight:500}' +
+            '.tv-card-next-ep.hide{display:none}' +
+            '.tv-card-next-ep__dot{width:.38em;height:.38em;border-radius:50%;background:rgba(255,255,255,.62);-webkit-flex-shrink:0;flex-shrink:0}' +
+            '.tv-card-synopsis{max-width:38em;font-size:1em;line-height:1.48;color:rgba(255,255,255,.78);margin-bottom:1.35em;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical}' +
+            '.tv-card-synopsis.hide{display:none}' +
+
+            /* --- Hero Buttons (14px radius, crisp glass + white focus) --- */
+            '.full-start-new.tv-card .full-start-new__buttons{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.75em}' +
             '.full-start-new.tv-card .full-start-new__buttons>.button--play,.full-start-new.tv-card .full-start-new__buttons>.button--priority{display:none !important}' +
-            '.full-start-new.tv-card .full-start-new__buttons .full-start__button{margin:0;height:3.6em;border-radius:1.14em;background-color:rgba(0,0,0,.38);color:#fff;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;-webkit-transition:background-color .18s,color .18s,-webkit-transform .18s;transition:background-color .18s,color .18s,transform .18s}' +
-            '.full-start-new.tv-card .full-start-new__buttons .full-start__button:not(.button--tv-play){width:3.85em;padding:0}' +
+            '.full-start-new.tv-card .full-start-new__buttons .full-start__button{margin:0;height:3.45em;border-radius:.85em;background-color:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);color:#fff;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s,-webkit-transform .18s;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s,transform .18s}' +
+            '.full-start-new.tv-card .full-start-new__buttons .full-start__button:not(.button--tv-play){width:3.55em;padding:0}' +
             '.full-start-new.tv-card .full-start-new__buttons .full-start__button:not(.button--tv-play) span{display:none !important}' +
-            '.full-start-new.tv-card .full-start-new__buttons .full-start__button>svg{width:1.45em;height:1.45em}' +
-            '.full-start-new.tv-card .full-start-new__buttons .button--options>svg{width:1.45em;height:.5em}' +
-            '.full-start-new.tv-card .full-start-new__buttons .button--book>svg{width:1.05em;height:1.45em}' +
-            '.full-start-new.tv-card .full-start-new__buttons .button--tv-play{padding:0 1.4em 0 1.2em;background-color:rgba(255,255,255,.18);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}' +
-            '.full-start-new.tv-card .full-start-new__buttons .button--tv-play span{display:inline-block !important;margin-left:.65em;margin-top:0;font-size:1em;font-weight:500;white-space:nowrap}' +
-            '.full-start-new.tv-card .full-start-new__buttons .full-start__button.focus{background-color:#fff !important;color:#000 !important}' +
+            '.full-start-new.tv-card .full-start-new__buttons .full-start__button>svg{width:1.38em;height:1.38em}' +
+            '.full-start-new.tv-card .full-start-new__buttons .button--options>svg{width:1.38em;height:.48em}' +
+            '.full-start-new.tv-card .full-start-new__buttons .button--book>svg{width:1em;height:1.35em}' +
+            '.full-start-new.tv-card .full-start-new__buttons .button--tv-play{padding:0 1.5em 0 1.25em;background-color:rgba(255,255,255,.16);border-color:rgba(255,255,255,.26)}' +
+            '.full-start-new.tv-card .full-start-new__buttons .button--tv-play span{display:inline-block !important;margin-left:.65em;margin-top:0;font-size:.98em;font-weight:700;white-space:nowrap}' +
+            '.full-start-new.tv-card .full-start-new__buttons .full-start__button.focus{background-color:#fff !important;border-color:#fff !important;color:#0b0c0e !important;box-shadow:0 8px 24px rgba(0,0,0,.48)}' +
 
-            /* --- Hero Right Column: Rating, Badges, New Rating --- */
-            '.tv-hero__meta-row{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;-webkit-box-pack:end;-webkit-justify-content:flex-end;justify-content:flex-end;gap:.95em}' +
-            '.tv-main-rate{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:stretch;-webkit-align-items:stretch;align-items:stretch;height:2.28em;border-radius:.32em;background:rgba(0,0,0,.32);overflow:hidden}' +
-            '.tv-main-rate__score{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;min-width:2.7em;padding:0 .45em;background:rgba(0,0,0,.32);border-radius:.32em;font-size:1.3em;font-weight:500;color:#fff}' +
-            '.tv-main-rate__label{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;padding:0 .65em;font-size:.96em;color:rgba(255,255,255,.92);letter-spacing:.02em}' +
-            '.tv-badges-stack{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;gap:.75em}' +
-            '.tv-badges-stack.tv-setting-hidden{display:none !important}' +
-            '.full-start-new.tv-card .tv-badges-stack .full-start__pg,.full-start-new.tv-card .tv-badges-stack .full-start__status{margin:0;font-size:1.08em;line-height:1.1;padding:.38em .58em;border:1.5px solid rgba(255,255,255,.9);border-radius:.24em;color:#fff;white-space:nowrap}' +
+            /* --- Hero Right Column: Media Status & Glass Audience Rating Card --- */
+            '.tv-card-media-status{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.65em;margin-bottom:.75em}' +
+            '.tv-card-media-status.hide{display:none}' +
+            '.tv-card-trailer-pill{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.42em;padding:.34em .72em;border-radius:.45em;background:rgba(17,18,20,.62);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.88);font-size:.74em;font-weight:600;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}' +
+            '.tv-card-trailer-pill.hide{display:none}' +
+            '.tv-card-trailer-pill svg{width:.82em;height:.82em;display:block}' +
+            '.tv-card-slide-dots{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.35em;padding:.25em .45em}' +
+            '.tv-card-slide-dots.hide{display:none}' +
+            '.tv-card-slide-dot{width:.34em;height:.34em;border-radius:99px;background:rgba(255,255,255,.32);-webkit-transition:width .25s ease,background-color .25s ease;transition:width .25s ease,background-color .25s ease}' +
+            '.tv-card-slide-dot.is-active{width:1.15em;background:#fff}' +
 
-            /* --- New Rating (Reactions Bar) --- */
-            '.tv-new-rating{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;gap:.44em;margin-top:.95em;width:17.9em}' +
+            /* Glass Audience Rating Card */
+            '.tv-new-rating.tv-card-audience{width:17.5em;padding:.85em 1.05em;border-radius:.85em;background:rgba(17,18,20,.68);border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;gap:.55em;box-sizing:border-box}' +
+            '.tv-new-rating.tv-card-audience.hide{display:none}' +
             '.tv-new-rating--empty{opacity:.55}' +
-            '.tv-new-rating__side{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.18em;min-width:1.55em;-webkit-flex-shrink:0;flex-shrink:0;color:#cacbcb;-webkit-transition:color .2s ease;transition:color .2s ease}' +
-            '.tv-new-rating__icon{width:1.49em;height:1.49em;padding:.14em .09em;box-sizing:border-box;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;color:inherit}' +
+            '.tv-card-audience__top{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;gap:.5em}' +
+            '.tv-card-audience__title{font-size:.76em;font-weight:500;color:rgba(255,255,255,.62)}' +
+            '.tv-new-rating__total{font-size:.74em;font-weight:500;color:rgba(255,255,255,.48);white-space:nowrap}' +
+            '.tv-new-rating__bar{width:100%;height:.34em;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}' +
+            '.tv-new-rating__bar-pos{height:100%;border-radius:99px;background:#fff;-webkit-transition:width .3s ease;transition:width .3s ease}' +
+            '.tv-card-audience__bottom{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between}' +
+            '.tv-new-rating__side{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.38em;color:rgba(255,255,255,.5);-webkit-transition:color .2s ease;transition:color .2s ease}' +
+            '.tv-new-rating__icon{width:.98em;height:.98em;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;color:inherit}' +
             '.tv-new-rating__icon svg{width:100%;height:100%;display:block}' +
-            '.tv-new-rating__pct{font-size:.7em;font-weight:700;line-height:.9;white-space:nowrap;color:inherit}' +
-            '.tv-new-rating__side--lead .tv-new-rating__icon{color:#fff}' +
-            '.tv-new-rating__side--lead .tv-new-rating__pct{color:rgba(255,255,255,.9)}' +
-            '.tv-new-rating__center{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;padding-top:.44em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.18em}' +
-            '.tv-new-rating__bar{width:100%;height:.88em;border-radius:.53em;background:#272929;padding:.18em .2em;box-sizing:border-box;overflow:hidden;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center}' +
-            '.tv-new-rating__bar-pos{height:100%;border-radius:.53em;background:rgba(255,255,255,.9);-webkit-transition:width .3s ease;transition:width .3s ease}' +
-            '.tv-new-rating__total{font-size:.62em;font-weight:500;color:rgba(255,255,255,.75);line-height:1.2;white-space:nowrap}' +
+            '.tv-new-rating__pct{font-size:.82em;font-weight:600;line-height:1;white-space:nowrap;color:inherit}' +
+            '.tv-new-rating__side--lead{color:#fff}' +
+            '.tv-new-rating__side--lead .tv-new-rating__pct{font-weight:700}' +
 
-            /* --- Series Choice Shelf --- */
-            '.tv-series-choice{padding:0 1.5em 2.5em 1.5em}' +
-            '.tv-series-choice__header{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.65em;margin-bottom:1.35em;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
-            '.tv-pill{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.5em;height:2.55em;padding:0 1.05em;border-radius:999px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.18);color:#fff;font-size:.92em;font-weight:600;-webkit-transition:background-color .16s,color .16s,border-color .16s;transition:background-color .16s,color .16s,border-color .16s}' +
-            '.tv-pill__muted{font-weight:400;color:rgba(255,255,255,.6)}' +
-            '.tv-pill__dot{font-size:.5em;opacity:.85}' +
-            '.tv-pill__quality{font-weight:400}' +
+            /* --- Series Choice Shelf (Figma 181:3460 + Main Screen 16:9 Wide Style) --- */
+            '.tv-series-choice{padding:0 3.2em 2.4em 3.2em;position:relative;z-index:2}' +
+            '.tv-series-choice__header{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;gap:.8em;margin-bottom:1.25em;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
+            '.tv-series-choice__left{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.65em;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
+            '.tv-series-choice__right{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.55em;margin-left:auto;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
+            '.tv-series-choice__title{font-size:1.38em;font-weight:700;color:#fff;letter-spacing:-.01em;margin-right:.45em}' +
+            '.tv-series-choice__seasons{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.5em;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
+            '.tv-series-choice__seasons.hide{display:none}' +
+            '.tv-season-tab{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;height:2.25em;padding:0 .95em;border-radius:.55em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.82);font-size:.86em;font-weight:600;white-space:nowrap;-webkit-transition:background-color .16s,color .16s,border-color .16s,box-shadow .16s;transition:background-color .16s,color .16s,border-color .16s,box-shadow .16s}' +
+            '.tv-season-tab--active{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.45);color:#fff;font-weight:700}' +
+            '.tv-season-tab.focus{background:#fff !important;border-color:#fff !important;color:#0b0c0e !important;box-shadow:0 4px 16px rgba(0,0,0,.4)}' +
+            '.tv-pill{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.45em;height:2.25em;padding:0 .92em;border-radius:.55em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.9);font-size:.84em;font-weight:600;white-space:nowrap;-webkit-transition:background-color .16s,color .16s,border-color .16s;transition:background-color .16s,color .16s,border-color .16s}' +
+            '.tv-pill.hide{display:none}' +
+            '.tv-pill__dot{font-size:.7em;opacity:.6}' +
+            '.tv-pill__quality{font-weight:700;color:#fff}' +
             '.tv-pill__chev{width:.85em;height:.85em;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex}' +
             '.tv-pill__chev svg{width:100%;height:100%}' +
-            '.tv-pill--fx{padding:0 .95em}' +
-            '.tv-pill--fx svg{width:.95em;height:.95em}' +
+            '.tv-pill__fx-ico{width:.92em;height:.92em;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex}' +
+            '.tv-pill__fx-ico svg{width:100%;height:100%}' +
             '.tv-pill.focus{background:#fff !important;border-color:#fff !important;color:#0b0c0e !important}' +
-            '.tv-pill.focus .tv-pill__muted{color:rgba(11,12,14,.6)}' +
-            '.tv-series-choice__cards{margin:0 -1.5em}' +
-            '.tv-series-choice__cards .scroll__content{padding:.3em 1.5em}' +
-            '.tv-ep-cards{display:-webkit-box;display:-webkit-flex;display:flex;gap:.95em}' +
-            '.tv-ep-card{width:16.1em;-webkit-flex-shrink:0;flex-shrink:0;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;gap:.45em}' +
-            '.tv-ep-card__thumb{position:relative;width:100%;height:9.03em;border-radius:.72em;overflow:hidden;background:-webkit-linear-gradient(135deg,#1d2c45 0%,#0f1624 100%);background:linear-gradient(135deg,#1d2c45 0%,#0f1624 100%);-webkit-transition:box-shadow .18s,-webkit-transform .18s;transition:box-shadow .18s,transform .18s}' +
-            '.tv-ep-card--upcoming .tv-ep-card__thumb{background:-webkit-linear-gradient(135deg,#1b3b26 0%,#121916 100%);background:linear-gradient(135deg,#1b3b26 0%,#121916 100%)}' +
-            '.tv-ep-card__img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:0;-webkit-transition:opacity .3s;transition:opacity .3s}' +
+            '.tv-pill.focus .tv-pill__quality{color:#0b0c0e}' +
+            '.tv-series-choice__cards{margin:0 -3.2em}' +
+            '.tv-series-choice__cards .scroll__content{padding:.45em 3.2em .6em 3.2em}' +
+            '.tv-ep-cards{display:-webkit-box;display:-webkit-flex;display:flex;gap:1.15em}' +
+            '.tv-ep-card{width:16.8em;-webkit-flex-shrink:0;flex-shrink:0;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-transition:-webkit-transform .2s ease;transition:transform .2s ease}' +
+            'body.tv-size-small .tv-ep-card{width:13.8em}' +
+            'body.tv-size-large .tv-ep-card{width:19.2em}' +
+            'body.tv-size-xlarge .tv-ep-card{width:21.6em}' +
+            '.tv-ep-card__thumb{position:relative;width:100%;padding-bottom:56.25%;border-radius:.68em;overflow:hidden;background:#191b22;box-shadow:0 6px 20px rgba(0,0,0,.38);-webkit-transition:box-shadow .18s ease;transition:box-shadow .18s ease}' +
+            '.tv-ep-card--upcoming .tv-ep-card__thumb{border:1.5px dashed rgba(255,255,255,.22);background:rgba(255,255,255,.03);box-sizing:border-box}' +
+            '.tv-ep-card--upcoming .tv-ep-card__img{opacity:0}' +
+            '.tv-ep-card--upcoming .tv-ep-card__img.loaded{opacity:.24}' +
+            '.tv-ep-card__img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:0;-webkit-transition:opacity .3s ease;transition:opacity .3s ease}' +
             '.tv-ep-card__img.loaded{opacity:1}' +
-            '.tv-ep-card__shade{position:absolute;left:0;right:0;bottom:0;height:42%;background:-webkit-linear-gradient(top,rgba(0,0,0,0) 0%,rgba(0,0,0,.78) 100%);background:linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,.78) 100%)}' +
-            '.tv-ep-card__duration{position:absolute;left:1.06em;bottom:1.75em;font-size:.66em;font-weight:500;color:rgba(255,255,255,.86);z-index:2}' +
-            '.tv-ep-card__upcoming-badge{position:absolute;right:1.06em;bottom:1.75em;font-size:.66em;font-weight:500;color:rgba(255,255,255,.86);z-index:2}' +
-            '.tv-ep-card__progress{position:absolute;left:.7em;right:.7em;bottom:.48em;height:.22em;border-radius:.22em;background:rgba(255,255,255,.24);overflow:hidden;z-index:2}' +
-            '.tv-ep-card__progress-fill{height:100%;background:#e2e2e2;border-radius:.22em}' +
-            '.tv-ep-card__title{font-size:.84em;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-            '.tv-ep-card--upcoming .tv-ep-card__title{color:rgba(255,255,255,.5)}' +
-            '.tv-ep-card.focus .tv-ep-card__thumb{box-shadow:0 0 0 .22em #fff}' +
+            '.tv-ep-card__shade{position:absolute;left:0;right:0;bottom:0;height:52%;background:-webkit-linear-gradient(top,rgba(0,0,0,0) 0%,rgba(0,0,0,.76) 100%);background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.76) 100%);pointer-events:none;z-index:1}' +
+            '.tv-ep-card__duration{position:absolute;top:.55em;left:.55em;background:rgba(0,0,0,.64);color:rgba(255,255,255,.94);font-size:.7em;font-weight:700;padding:.24em .5em;border-radius:.38em;line-height:1.1;z-index:2}' +
+            '.tv-ep-card__code{position:absolute;top:.55em;right:.55em;background:rgba(0,0,0,.68);color:#fff;font-size:.7em;font-weight:700;padding:.24em .52em;border-radius:.38em;line-height:1.1;letter-spacing:.02em;z-index:2}' +
+            '.tv-ep-card__upcoming-center{position:absolute;top:50%;left:.8em;right:.8em;-webkit-transform:translateY(-50%);transform:translateY(-50%);text-align:center;font-size:.82em;font-weight:600;color:rgba(255,255,255,.78);z-index:2;text-shadow:0 1px 6px rgba(0,0,0,.7)}' +
+            '.tv-ep-card__progress{position:absolute;left:.65em;right:.65em;bottom:.55em;height:.24em;border-radius:99px;background:rgba(255,255,255,.26);overflow:hidden;z-index:2}' +
+            '.tv-ep-card__progress-fill{height:100%;background:#fff;border-radius:99px}' +
+            '.tv-ep-card__title{margin-top:.55em;font-size:.94em;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}' +
+            '.tv-ep-card__meta{margin-top:.18em;font-size:.78em;color:rgba(255,255,255,.52);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}' +
+            '.tv-ep-card__meta.hide{display:none}' +
+            '.tv-ep-card--upcoming .tv-ep-card__title{color:rgba(255,255,255,.68)}' +
+            '.tv-ep-card.focus{-webkit-transform:scale(1.04);transform:scale(1.04);z-index:5}' +
+            '.tv-ep-card.focus .tv-ep-card__thumb{box-shadow:0 0 0 .16em #fff,0 14px 32px rgba(0,0,0,.68);border-color:#fff}' +
 
-            /* --- Description & Expanded Genres --- */
-            '.full-descr.tv-descr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;gap:2.4em}' +
+            /* --- Description & Glass Facts Card (Figma 181:3460) --- */
+            '.full-descr.tv-descr{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;gap:2.8em}' +
             '.full-descr.tv-descr .full-descr__left{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0}' +
-            '.full-descr.tv-descr .full-descr__text{width:100%;font-size:1.25em;line-height:1.42;font-weight:300;color:rgba(255,255,255,.86);max-height:none;-webkit-mask-image:none;mask-image:none;margin-bottom:1.1em}' +
-            '.tv-descr__right{width:23em;-webkit-flex-shrink:0;flex-shrink:0}' +
-            '.full-descr.tv-descr .full-descr__details{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:-.75em -1.2em}' +
-            '.full-descr.tv-descr .full-descr__details>.full-descr__info{margin:.75em 1.2em}' +
-            '.full-descr.tv-descr .full-descr__info-name{font-size:1.05em;color:rgba(255,255,255,.55);margin-bottom:.3em}' +
-            '.full-descr.tv-descr .full-descr__info-body{font-size:1.22em;font-weight:300;color:rgba(255,255,255,.95)}' +
-            '.tv-descr__tags-area{margin-top:.6em}' +
-            '.tv-descr__genres-label{font-size:1.05em;color:rgba(255,255,255,.55);margin-bottom:.6em}' +
-            '.tv-descr__tags-row{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:stretch;-webkit-align-items:stretch;align-items:stretch;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;-webkit-flex-wrap:wrap;flex-wrap:wrap;gap:.65em}' +
-            '.tv-descr__genres-list,.tv-descr__other-tags{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-box-align:stretch;-webkit-align-items:stretch;align-items:stretch;gap:.55em}' +
-            '.tv-descr__tags-row .tag-count{margin:0;min-height:2.85em;display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center}' +
-            '.tv-genre-pill .tag-count__name{padding-left:.85em;padding-right:.85em}' +
+            '.full-descr.tv-descr .full-descr__text{width:100%;font-size:1.06em;line-height:1.58;font-weight:400;color:rgba(255,255,255,.82);max-height:none;-webkit-mask-image:none;mask-image:none;margin-bottom:1.2em}' +
+            '.tv-descr__right{width:28em;-webkit-flex-shrink:0;flex-shrink:0;padding:1.35em 1.55em;border-radius:.9em;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.10);box-sizing:border-box}' +
+            '.full-descr.tv-descr .full-descr__details{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:-.65em -.9em}' +
+            '.full-descr.tv-descr .full-descr__details>.full-descr__info{width:50%;padding:.65em .9em;margin:0;box-sizing:border-box}' +
+            '.full-descr.tv-descr .full-descr__info-name{font-size:.82em;color:rgba(255,255,255,.46);margin-bottom:.28em;font-weight:500}' +
+            '.full-descr.tv-descr .full-descr__info-body{font-size:.98em;font-weight:600;color:#fff;line-height:1.3}' +
+            '.tv-descr__tags-area{margin-top:.35em}' +
+            '.tv-descr__tags-row{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-flex-wrap:wrap;flex-wrap:wrap;gap:.55em}' +
+            '.tv-descr__genres-list,.tv-descr__other-tags{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.55em}' +
+            '.tv-descr__tags-row .tag-count{margin:0;min-height:2.25em;padding:0;border-radius:.52em;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-transition:background-color .16s,color .16s,border-color .16s;transition:background-color .16s,color .16s,border-color .16s}' +
+            '.tv-descr__tags-row .tag-count__name{padding:.42em .88em;font-size:.86em;font-weight:600;color:rgba(255,255,255,.88)}' +
+            '.tv-descr__tags-row .tag-count__count{padding:.42em .65em .42em 0;font-size:.8em;color:rgba(255,255,255,.5)}' +
+            '.tv-descr__tags-row .tag-count.focus{background:#fff !important;border-color:#fff !important}' +
+            '.tv-descr__tags-row .tag-count.focus .tag-count__name,.tv-descr__tags-row .tag-count.focus .tag-count__count{color:#0b0c0e !important}' +
+
+            /* --- Actors Vertical Portrait Cards (Figma 181:3460) --- */
+            'body.tv-full-active .full-person{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;width:10.4em;padding:0 !important;background:transparent !important;border-radius:0;-webkit-flex-shrink:0;flex-shrink:0;-webkit-transition:-webkit-transform .2s ease;transition:transform .2s ease}' +
+            'body.tv-full-active .full-person::after{display:none !important}' +
+            'body.tv-full-active .full-person__photo{position:relative;width:100%;height:12.6em;margin:0 0 .55em 0 !important;border-radius:.68em;overflow:hidden;background:#191b22;box-shadow:0 6px 20px rgba(0,0,0,.38);-webkit-transition:box-shadow .18s ease;transition:box-shadow .18s ease}' +
+            'body.tv-full-active .full-person__photo img{width:100%;height:100%;object-fit:cover;border-radius:.68em}' +
+            'body.tv-full-active .full-person__body{padding:0 !important;width:100%}' +
+            'body.tv-full-active .full-person__name{font-size:.92em;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}' +
+            'body.tv-full-active .full-person__role{margin-top:.16em;font-size:.78em;color:rgba(255,255,255,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}' +
+            'body.tv-full-active .full-person.focus{-webkit-transform:scale(1.045);transform:scale(1.045);z-index:5}' +
+            'body.tv-full-active .full-person.focus .full-person__photo{box-shadow:0 0 0 .16em #fff,0 14px 32px rgba(0,0,0,.68)}' +
 
             /* --- Filmix Profile Card & List Styles --- */
             '.tv-fx-profile{margin:1em 0;padding:1em;background:rgba(255,255,255,.08);border-radius:.6em;line-height:1.35}' +
@@ -13472,11 +13882,20 @@
             '.tv-home-hero__title{font-size:2em}' +
             '.tv-home-card,.tv-home-more{width:8.6em}' +
             '.tv-home-wide{width:13.2em}' +
-            '.full-start-new.tv-card .full-start-new__body{height:auto;min-height:0;padding-top:3em}' +
+            'body.tv-full-active .activity--active .items-line__head{padding-left:1.2em;padding-right:1.2em}' +
+            'body.tv-full-active .activity--active .items-line__body>.scroll>.scroll__content{padding-left:1.2em;padding-right:1.2em}' +
+            'body.tv-full-active .activity--active .full-descr.tv-descr{padding:0 1.2em}' +
+            '.tv-series-choice{padding:0 1.2em 2em 1.2em}' +
+            '.tv-series-choice__cards{margin:0 -1.2em}' +
+            '.tv-series-choice__cards .scroll__content{padding:.4em 1.2em}' +
+            '.tv-ep-card{width:14.2em}' +
+            '.full-start-new.tv-card .full-start-new__body{height:auto;min-height:0;padding:4.6em 1.2em 1.8em 1.2em}' +
+            '.full-start-new.tv-card .full-start-new__title{font-size:2.3em}' +
             '.full-start-new.tv-card .tv-hero__columns{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;gap:1.5em}' +
-            '.tv-hero__left{padding-right:0;width:100%}' +
+            '.tv-hero__left{padding-right:0;width:100%;max-width:100%}' +
             '.tv-hero__right{-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;width:100%}' +
-            '.full-descr.tv-descr{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column}' +
+            '.tv-new-rating.tv-card-audience{width:100%}' +
+            '.full-descr.tv-descr{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;gap:1.4em}' +
             '.tv-descr__right{width:100%}' +
             '}';
 
@@ -13524,6 +13943,22 @@
         GlobalMoreMenu.init();
         ShikimoriCatalog.init();
         HomeScreen.init();
+
+        // Синхронизация прозрачной шапки и фона карточки (.tv-full-active) при переключении экранов
+        Lampa.Listener.follow('activity', function (ev) {
+            try {
+                if (!ev) return;
+                if (ev.type === 'start') {
+                    var comp = ev.component || (ev.object && ev.object.component) || '';
+                    $('body').toggleClass('tv-full-active', comp === 'full');
+                } else if (ev.type === 'destroy') {
+                    var actNow = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
+                    if (!actNow || actNow.component !== 'full') {
+                        $('body').removeClass('tv-full-active');
+                    }
+                }
+            } catch (err) {}
+        });
 
         // Подписки на события карточки фильма/сериала
         Lampa.Listener.follow('full', function (e) {
