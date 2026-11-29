@@ -9846,7 +9846,17 @@
             };
         }
 
-        function collectItems() {
+        function matchesMediaFilter(card, mediaFilter) {
+            if (!mediaFilter || mediaFilter === 'all') return true;
+            var serial = isSerialMovie(card);
+            var anime = isAnimeMovie(card);
+            if (mediaFilter === 'movie') return !serial;
+            if (mediaFilter === 'anime') return anime;
+            if (mediaFilter === 'tv') return serial && !anime;
+            return true;
+        }
+
+        function collectItems(mediaFilter) {
             var out = [];
             if (!Lampa.Favorite || typeof Lampa.Favorite.get !== 'function') return out;
 
@@ -9886,6 +9896,7 @@
                 var card = merged[idx];
                 if (!card || !card.id) continue;
                 if (excludedIds[String(card.id)]) continue;
+                if (!matchesMediaFilter(card, mediaFilter)) continue;
 
                 var serial = isSerialMovie(card);
                 if (serial) {
@@ -10048,6 +10059,12 @@
 
         function applyCardSizeClass($target) {
             var size = getCardSize();
+            var $body = $('body');
+            if ($body && $body.length) {
+                $body.toggleClass('tv-u-cards-on', isHomeEnabled());
+                $body.removeClass('tv-size-small tv-size-default tv-size-large tv-size-xlarge')
+                    .addClass('tv-size-' + size);
+            }
             var $els = $target && $target.length ? $target : $('.tv-home');
             if (!$els || !$els.length) return;
             $els.removeClass('tv-home--size-small tv-home--size-default tv-home--size-large tv-home--size-xlarge')
@@ -10574,6 +10591,7 @@
 
     var HomeScreen = (function () {
         var origMainComponent = null;
+        var origCategoryComponent = null;
         var initialized = false;
 
         function resolveImgUrl(path, size) {
@@ -10995,14 +11013,17 @@
             });
         }
 
-        function collectNewEpisodes() {
+        function collectNewEpisodes(mediaFilter) {
             var list = [];
+            if (mediaFilter === 'movie') return list;
             try {
                 if (Lampa.TimeTable && typeof Lampa.TimeTable.recently === 'function') {
                     var recent = Lampa.TimeTable.recently() || [];
                     for (var i = 0; i < recent.length && list.length < 18; i++) {
                         var r = recent[i];
                         if (!r || !r.card || !r.episode) continue;
+                        if (mediaFilter === 'anime' && !isAnimeMovie(r.card)) continue;
+                        if (mediaFilter === 'tv' && isAnimeMovie(r.card)) continue;
                         list.push({
                             card: r.card,
                             episode: r.episode,
@@ -11038,9 +11059,17 @@
             return false;
         }
 
-        function NetflixMainComponent(object) {
+        function NetflixMainComponent(object, mode) {
             var self = this;
             this.__is_tv_home = true;
+            var screenMode = mode === 'category' ? 'category' : 'main';
+            var categoryUrl = (object && object.url) ? String(object.url).toLowerCase() : '';
+            var mediaFilter = '';
+            if (screenMode === 'category') {
+                if (categoryUrl === 'movie' || categoryUrl === 'movies') mediaFilter = 'movie';
+                else if (categoryUrl === 'tv' || categoryUrl === 'series') mediaFilter = 'tv';
+                else if (categoryUrl === 'anime') mediaFilter = 'anime';
+            }
 
             var destroyed = false;
             var paused = false;
@@ -11549,7 +11578,7 @@
                 if (sched) {
                     if (!$schedEl.length) {
                         $schedEl = $('<div class="tv-home-card__badge tv-home-card__badge--schedule"></div>');
-                        $card.find('.tv-home-card__top-left').append($schedEl);
+                        $card.find('.tv-home-card__top-right').append($schedEl);
                     }
                     $schedEl.text(sched);
                 } else if ($schedEl.length) {
@@ -11653,8 +11682,8 @@
                     '<div class="tv-home-card selector">' +
                         '<div class="tv-home-card__box">' +
                             '<img class="tv-home-card__img" loading="lazy" alt="" />' +
-                            '<div class="tv-home-card__top-left"></div>' +
                             (ratingScore ? '<div class="tv-home-card__rating">' + escapeHtml(ratingScore) + '</div>' : '') +
+                            '<div class="tv-home-card__top-right"></div>' +
                             (watchPct > 0 ? '<div class="tv-home-card__progress"><div class="tv-home-card__progress-bar" style="width:' + watchPct + '%"></div></div>' : '') +
                         '</div>' +
                         '<div class="tv-home-card__title"></div>' +
@@ -11662,17 +11691,17 @@
                     '</div>'
                 );
 
-                var $tl = $card.find('.tv-home-card__top-left');
-                if (quality) $tl.append('<div class="tv-home-card__badge">' + escapeHtml(quality) + '</div>');
-                if (epBadge) $tl.append('<div class="tv-home-card__badge tv-home-card__badge--ep">' + escapeHtml(epBadge) + '</div>');
-                if (shikiSched) $tl.append('<div class="tv-home-card__badge tv-home-card__badge--schedule">' + escapeHtml(shikiSched) + '</div>');
+                var $tr = $card.find('.tv-home-card__top-right');
+                if (epBadge) $tr.append('<div class="tv-home-card__badge tv-home-card__badge--ep">' + escapeHtml(epBadge) + '</div>');
+                if (quality) $tr.append('<div class="tv-home-card__badge tv-home-card__badge--quality">' + escapeHtml(quality) + '</div>');
+                if (shikiSched) $tr.append('<div class="tv-home-card__badge tv-home-card__badge--schedule">' + escapeHtml(shikiSched) + '</div>');
 
                 if (!isShiki && !epBadge && isSerialMovie(card)) {
                     resolveLastSeasonBadgeAsync(card, function (resolvedBadge) {
                         if (destroyed || !resolvedBadge) return;
-                        var $existing = $tl.find('.tv-home-card__badge--ep');
+                        var $existing = $tr.find('.tv-home-card__badge--ep');
                         if ($existing.length) $existing.text(resolvedBadge);
-                        else $tl.append('<div class="tv-home-card__badge tv-home-card__badge--ep">' + escapeHtml(resolvedBadge) + '</div>');
+                        else $tr.prepend('<div class="tv-home-card__badge tv-home-card__badge--ep">' + escapeHtml(resolvedBadge) + '</div>');
                     });
                 }
 
@@ -11905,12 +11934,32 @@
                 for (var i = 0; i < specs.length; i++) {
                     var sp = specs[i];
                     if (!sp || !sp.id || !sp.items || !sp.items.length) continue;
-                    if (seenBlockIds[sp.id]) continue;
-                    if (!HomeSections.isBlockEnabled(sp.id)) continue;
-                    seenBlockIds[sp.id] = true;
+                    var dedupeKey = screenMode === 'category' ? (sp.id + '_' + (sp.title || '')) : sp.id;
+                    if (seenBlockIds[dedupeKey]) continue;
+
+                    // На страницах категорий скрытие из настроек Главной применяем только к общим блокам
+                    if (screenMode === 'main') {
+                        if (!HomeSections.isBlockEnabled(sp.id)) continue;
+                    } else if (sp.id === 'continue_watching' || sp.id === 'new_episodes' || sp.id === 'upcoming_episodes') {
+                        if (!HomeSections.isBlockEnabled(sp.id)) continue;
+                    }
+
+                    seenBlockIds[dedupeKey] = true;
+                    var itemRank;
+                    if (screenMode === 'main') {
+                        itemRank = typeof rank[sp.id] === 'number' ? rank[sp.id] : (fallbackBase + i);
+                    } else {
+                        // В категориях: 1-й ряд API сверху (Hero), затем Продолжить просмотр, Новые серии, Ближайшие, остальные по порядку
+                        if (i === 0 && sp.type === 'poster' && rows.length === 0) itemRank = 0;
+                        else if (sp.id === 'continue_watching') itemRank = 1;
+                        else if (sp.id === 'new_episodes') itemRank = 2;
+                        else if (sp.id === 'upcoming_episodes') itemRank = 3;
+                        else itemRank = 10 + i;
+                    }
+
                     filtered.push({
                         spec: sp,
-                        rank: typeof rank[sp.id] === 'number' ? rank[sp.id] : (fallbackBase + i),
+                        rank: itemRank,
                         seq: i
                     });
                 }
@@ -11984,7 +12033,14 @@
                             data: rowData,
                             onMore: canMore ? function () {
                                 if (typeof onlyMoreFn === 'function') onlyMoreFn();
-                                else openRowMore(rowData, object && object.source);
+                                else {
+                                    var moreObj = {};
+                                    for (var rk in rowData) {
+                                        if (Object.prototype.hasOwnProperty.call(rowData, rk)) moreObj[rk] = rowData[rk];
+                                    }
+                                    if (object && object.genres && !moreObj.genres) moreObj.genres = object.genres;
+                                    openRowMore(moreObj, object && object.source);
+                                }
                             } : null
                         });
                     })(r, blockId, hasMore, customOnlyMore);
@@ -12024,7 +12080,7 @@
                     }
                 }
 
-                var freshItems = ContinueWatching.collectItems();
+                var freshItems = ContinueWatching.collectItems(mediaFilter);
                 if (!freshItems.length) {
                     if (existingIdx >= 0) {
                         rows[existingIdx].$el.remove();
@@ -12058,7 +12114,7 @@
 
                 var initialSpecs = buildApiSpecs(apiData);
 
-                var cwItems = ContinueWatching.collectItems();
+                var cwItems = ContinueWatching.collectItems(mediaFilter);
                 if (cwItems.length) {
                     initialSpecs.push({
                         id: 'continue_watching',
@@ -12069,7 +12125,7 @@
                     });
                 }
 
-                var epItems = collectNewEpisodes();
+                var epItems = collectNewEpisodes(mediaFilter);
                 if (epItems.length) {
                     initialSpecs.push({
                         id: 'new_episodes',
@@ -12118,7 +12174,10 @@
                 if (self.activity) self.activity.loader(true);
                 $root.on('wheel', onWheelHandler);
 
-                var nextCall = Lampa.Api.main(object || {}, function (data) {
+                var apiFn = (screenMode === 'category' && Lampa.Api && typeof Lampa.Api.category === 'function')
+                    ? Lampa.Api.category
+                    : Lampa.Api.main;
+                var nextCall = apiFn.call(Lampa.Api, object || {}, function (data) {
                     buildInitial(data);
                 }, function () {
                     if (destroyed) return;
@@ -12230,6 +12289,98 @@
             };
         }
 
+        function enhanceNativeCard(cardEl, data) {
+            if (!cardEl || !data || !data.id) return;
+            if (!HomeSections.isHomeEnabled()) return;
+
+            var $card = cardEl.jquery ? cardEl : $(cardEl);
+            if (!$card.length || $card.hasClass('tv-u-card')) return;
+            if ($card.hasClass('card--folder') || $card.hasClass('card--collection') || $card.hasClass('card--wide')) return;
+            if (data.gender && !data.title && !data.name && !data.original_title && !data.original_name) return;
+
+            var $view = $card.find('.card__view').first();
+            if (!$view.length) return;
+
+            $card.addClass('tv-u-card');
+
+            var isShiki = !!data.shikimori;
+            var ratingScore = isShiki
+                ? ImdbCardRatings.formatScore(data.shikimori.score || data.vote_average)
+                : ImdbCardRatings.getRating(data).score;
+            var epBadge = isShiki ? ShikimoriCatalog.badgeText(data.shikimori) : getImmediateLastSeasonBadge(data);
+            var quality = isShiki ? '' : getCardQualityBadge(data);
+            var shikiSched = isShiki ? ShikimoriCatalog.scheduleText(data.shikimori) : '';
+            var watchPct = getCardWatchPercent(data);
+
+            // Сверху СЛЕВА: рейтинг (169:3674)
+            if (ratingScore) {
+                $view.append('<div class="tv-home-card__rating tv-u-card__rating">' + escapeHtml(ratingScore) + '</div>');
+            }
+
+            // Сверху СПРАВА: эпизоды, качество, расписание Shikimori (169:3674)
+            var $tr = $('<div class="tv-home-card__top-right tv-u-card__top-right"></div>');
+            if (epBadge) $tr.append('<div class="tv-home-card__badge tv-home-card__badge--ep">' + escapeHtml(epBadge) + '</div>');
+            if (quality) $tr.append('<div class="tv-home-card__badge tv-home-card__badge--quality">' + escapeHtml(quality) + '</div>');
+            if (shikiSched) $tr.append('<div class="tv-home-card__badge tv-home-card__badge--schedule">' + escapeHtml(shikiSched) + '</div>');
+            $view.append($tr);
+
+            // Снизу на постере: белая полоса прогресса
+            if (watchPct > 0) {
+                $view.append('<div class="tv-home-card__progress tv-u-card__progress"><div class="tv-home-card__progress-bar" style="width:' + watchPct + '%"></div></div>');
+            }
+
+            // Под постером: Год • Жанр (или Год • Прогресс для Shikimori)
+            var year = getCardYear(data);
+            var metaText = '';
+            if (isShiki) {
+                var prog = ShikimoriCatalog.progressText(data);
+                metaText = year && prog ? (year + ' • ' + prog) : (prog || year || '');
+            } else {
+                var genres = ImdbCardRatings.getCardGenres(data, 1);
+                metaText = year && genres.length ? (year + ' • ' + genres[0]) : (year || (genres[0] || ''));
+            }
+            if (metaText) {
+                var $age = $card.find('.card__age').first();
+                if ($age.length) $age.text(metaText).removeClass('hide');
+            }
+
+            // Асинхронный дозапрос серий последнего сезона для сериалов TMDB/CUB
+            if (!isShiki && !epBadge && isSerialMovie(data)) {
+                resolveLastSeasonBadgeAsync(data, function (resolvedBadge) {
+                    if (!resolvedBadge) return;
+                    var $existing = $tr.find('.tv-home-card__badge--ep');
+                    if ($existing.length) $existing.text(resolvedBadge);
+                    else $tr.prepend('<div class="tv-home-card__badge tv-home-card__badge--ep">' + escapeHtml(resolvedBadge) + '</div>');
+                });
+            }
+        }
+
+        function installGlobalCardUpgrade() {
+            HomeSections.applyCardSizeClass();
+
+            try {
+                if (Lampa.Maker && typeof Lampa.Maker.map === 'function') {
+                    var cardMap = Lampa.Maker.map('Card');
+                    if (cardMap && cardMap.Card && typeof cardMap.Card.onCreate === 'function' && !cardMap.Card.__tv_u_patched) {
+                        cardMap.Card.__tv_u_patched = true;
+                        var origCardOnCreate = cardMap.Card.onCreate;
+                        cardMap.Card.onCreate = function () {
+                            var res = origCardOnCreate.apply(this, arguments);
+                            var inst = this;
+                            if (HomeSections.isHomeEnabled() && inst && inst.html && inst.data) {
+                                setTimeout(function () {
+                                    try {
+                                        enhanceNativeCard(inst.html, inst.data);
+                                    } catch (e) {}
+                                }, 0);
+                            }
+                            return res;
+                        };
+                    }
+                }
+            } catch (e) {}
+        }
+
         function init() {
             if (initialized) return;
             initialized = true;
@@ -12238,29 +12389,42 @@
                 return;
             }
 
+            installGlobalCardUpgrade();
+
             origMainComponent = Lampa.Component.get('main');
+            origCategoryComponent = Lampa.Component.get('category');
 
             Lampa.Component.add('main', function (object) {
                 if (HomeSections.isHomeEnabled()) {
-                    return new NetflixMainComponent(object);
+                    return new NetflixMainComponent(object, 'main');
                 }
                 if (origMainComponent) {
                     return new origMainComponent(object);
                 }
-                return new NetflixMainComponent(object);
+                return new NetflixMainComponent(object, 'main');
             });
 
-            // Если главный экран уже открыт на момент загрузки плагина — мягко перезапустим его в Netflix-стиле
+            Lampa.Component.add('category', function (object) {
+                if (HomeSections.isHomeEnabled()) {
+                    return new NetflixMainComponent(object, 'category');
+                }
+                if (origCategoryComponent) {
+                    return new origCategoryComponent(object);
+                }
+                return new NetflixMainComponent(object, 'category');
+            });
+
+            // Если главный экран или категория уже открыты на момент загрузки плагина — мягко перезапустим в новом стиле
             try {
                 if (HomeSections.isHomeEnabled() && Lampa.Activity && typeof Lampa.Activity.active === 'function') {
                     var act = Lampa.Activity.active();
-                    if (act && act.component === 'main') {
+                    if (act && (act.component === 'main' || act.component === 'category')) {
                         var curComp = act.activity && typeof act.activity.component === 'function' ? act.activity.component() : null;
                         if (!curComp || !curComp.__is_tv_home) {
                             setTimeout(function () {
                                 try {
                                     var nowAct = Lampa.Activity.active();
-                                    if (nowAct && nowAct.component === 'main') {
+                                    if (nowAct && (nowAct.component === 'main' || nowAct.component === 'category')) {
                                         var nowComp = nowAct.activity && typeof nowAct.activity.component === 'function' ? nowAct.activity.component() : null;
                                         if (!nowComp || !nowComp.__is_tv_home) {
                                             Lampa.Activity.replace({});
@@ -12321,13 +12485,14 @@
     }
 
     function refreshMainActivities() {
+        HomeSections.applyCardSizeClass();
         var active = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
 
         if (Lampa.Activity && typeof Lampa.Activity.all === 'function') {
             var all = Lampa.Activity.all() || [];
             for (var i = 0; i < all.length; i++) {
                 var item = all[i];
-                if (!item || item.component !== 'main' || !item.activity || item === active) continue;
+                if (!item || (item.component !== 'main' && item.component !== 'category') || !item.activity || item === active) continue;
                 try {
                     if (typeof item.activity.refresh === 'function') item.activity.refresh();
                     else if (typeof item.activity.needRefresh === 'function') item.activity.needRefresh();
@@ -12335,7 +12500,7 @@
             }
         }
 
-        if (active && active.component === 'main') {
+        if (active && (active.component === 'main' || active.component === 'category')) {
             try {
                 if (typeof Lampa.Activity.replace === 'function') Lampa.Activity.replace({});
             } catch (e2) {}
@@ -12936,14 +13101,29 @@
             '.tv-home-card.focus .tv-home-card__box{box-shadow:0 0 0 .16em #fff,0 14px 32px rgba(0,0,0,.68)}' +
             '.tv-home-card__img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:0;-webkit-transition:opacity .28s ease;transition:opacity .28s ease}' +
             '.tv-home-card__img.is-loaded{opacity:1}' +
-            '.tv-home-card__top-left{position:absolute;top:.5em;left:.5em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;z-index:2}' +
+            '.tv-home-card__top-right{position:absolute;top:.5em;right:.5em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;z-index:2}' +
             '.tv-home-card__badge{background:rgba(0,0,0,.66);color:rgba(255,255,255,.94);font-size:.68em;font-weight:700;padding:.22em .46em;border-radius:.38em;margin-bottom:.3em;letter-spacing:.02em;line-height:1.1}' +
             '.tv-home-card__badge--schedule{background:rgba(234,179,8,.92);color:#111}' +
-            '.tv-home-card__rating{position:absolute;top:.5em;right:.5em;background:rgba(0,0,0,.62);color:#fff;font-size:.76em;font-weight:700;padding:.24em .48em;border-radius:.42em;line-height:1.1;z-index:2;letter-spacing:.01em}' +
+            '.tv-home-card__rating{position:absolute;top:.5em;left:.5em;background:rgba(0,0,0,.62);color:#fff;font-size:.76em;font-weight:700;padding:.24em .48em;border-radius:.42em;line-height:1.1;z-index:2;letter-spacing:.01em}' +
             '.tv-home-card__progress{position:absolute;left:.5em;right:.5em;bottom:.48em;height:.2em;background:rgba(255,255,255,.24);border-radius:99px;overflow:hidden;z-index:2}' +
             '.tv-home-card__progress-bar{height:100%;background:#fff;border-radius:99px}' +
             '.tv-home-card__title{margin-top:.55em;font-size:.94em;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}' +
             '.tv-home-card__meta{margin-top:.18em;font-size:.78em;color:rgba(255,255,255,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}' +
+
+            /* Единый новый стиль карточек и секций на ВСЕХ остальных страницах (category_full, favorite, bookmarks, relise, shikimori, full, search) */
+            'body.tv-u-cards-on .items-line__title{font-size:1.38em;font-weight:700;color:#fff;letter-spacing:-.01em}' +
+            'body.tv-u-cards-on .items-line__head{margin-bottom:1.2em}' +
+            'body.tv-u-cards-on .card.tv-u-card .card__view{border-radius:.62em;overflow:hidden;background:#191b22;box-shadow:0 6px 20px rgba(0,0,0,.38);-webkit-transition:box-shadow .18s ease,-webkit-transform .2s ease;transition:box-shadow .18s ease,transform .2s ease}' +
+            'body.tv-u-cards-on .card.tv-u-card .card__view::after{display:none !important}' +
+            'body.tv-u-cards-on .card.tv-u-card.focus .card__view,body.tv-u-cards-on .card.tv-u-card.hover .card__view{box-shadow:0 0 0 .16em #fff,0 14px 32px rgba(0,0,0,.68);-webkit-transform:scale(1.04);transform:scale(1.04)}' +
+            'body.tv-u-cards-on .card.tv-u-card .card__img{border-radius:.62em}' +
+            'body.tv-u-cards-on .card.tv-u-card .card__vote,body.tv-u-cards-on .card.tv-u-card .card__quality,body.tv-u-cards-on .card.tv-u-card .card__type{display:none !important}' +
+            'body.tv-u-cards-on .card.tv-u-card .card__title{margin-top:.55em;font-size:.94em;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;-webkit-line-clamp:1;line-clamp:1}' +
+            'body.tv-u-cards-on .card.tv-u-card .card__age{margin-top:.18em;font-size:.78em;color:rgba(255,255,255,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+            'body.tv-u-cards-on.tv-size-small .items-line .card.tv-u-card{width:8.4em !important}' +
+            'body.tv-u-cards-on.tv-size-default .items-line .card.tv-u-card{width:10.4em !important}' +
+            'body.tv-u-cards-on.tv-size-large .items-line .card.tv-u-card{width:12.4em !important}' +
+            'body.tv-u-cards-on.tv-size-xlarge .items-line .card.tv-u-card{width:14.4em !important}' +
 
             /* Wide 16:9 Cards — Продолжить просмотр (169:3542) и Новые серии */
             '.tv-home-wide{position:relative;width:15.4em;-webkit-flex-shrink:0;flex-shrink:0;margin-right:1.2em;cursor:pointer;-webkit-transition:-webkit-transform .2s ease;transition:transform .2s ease}' +
