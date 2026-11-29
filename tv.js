@@ -10019,6 +10019,7 @@
             { id: 'new_episodes', langKey: 'tv_home_new_episodes_title', fallback: 'Новые серии' },
             { id: 'upcoming_episodes', langKey: 'tv_home_block_upcoming_episodes', fallback: 'Ближайшие выходы эпизодов' },
             { id: 'shikimori_ongoing', langKey: 'tv_home_block_shikimori_ongoing', fallback: 'Онгоинги Shikimori' },
+            { id: 'shots', langKey: 'tv_home_block_shots', fallback: 'Shots' },
             { id: 'latest', langKey: 'tv_home_block_latest', fallback: 'Новинки' },
             { id: 'fire', langKey: 'tv_home_block_fire', fallback: 'В огне' },
             { id: 'high_quality', langKey: 'tv_home_block_high_quality', fallback: 'В высоком качестве' },
@@ -10080,6 +10081,7 @@
             if (!n) return false;
             if (isNativeContinueRow({ title: title })) return true;
             if (n.indexOf('shikimori') >= 0) return true;
+            if (n === 'shots') return true;
             var upTitle = normalizeStr(Lampa.Lang && Lampa.Lang.translate('title_upcoming_episodes'));
             if (n === upTitle || n === 'ближайшие выходы эпизодов' || n === 'найближчі виходи епізодів' || n === 'upcoming episodes') {
                 return true;
@@ -10226,6 +10228,9 @@
                 return val && title === val;
             }
 
+            if (title === 'shots' || (Array.isArray(rowData.results) && rowData.results[0] && rowData.results[0].screen && rowData.results[0].card_title)) {
+                return 'shots';
+            }
             if (title.indexOf('shikimori') >= 0 || (Array.isArray(rowData.results) && rowData.results[0] && rowData.results[0].shikimori)) {
                 return 'shikimori_ongoing';
             }
@@ -10612,12 +10617,12 @@
 
         function getCardTitle(card) {
             if (!card) return '';
-            return card.title || card.name || card.original_title || card.original_name || '';
+            return card.title || card.name || card.card_title || card.original_title || card.original_name || '';
         }
 
         function getCardYear(card) {
             if (!card) return '';
-            var d = card.release_date || card.first_air_date || '';
+            var d = card.release_date || card.first_air_date || card.card_year || '';
             return d ? String(d).slice(0, 4) : '';
         }
 
@@ -11471,7 +11476,7 @@
                                 imgForGrad = Lampa.Utils.cardImgBackground(card) || '';
                             }
                             if (!imgForGrad) {
-                                var p = (extraItem && extraItem.still_path) || card.poster_path || card.backdrop_path || card.poster || card.img || '';
+                                var p = (extraItem && (extraItem.still_path || extraItem.screen)) || card.screen || card.poster_path || card.backdrop_path || card.poster || card.card_poster || card.img || '';
                                 if (p) imgForGrad = resolveImgUrl(p, 'w300');
                             }
                             Lampa.Background.change(imgForGrad);
@@ -11486,9 +11491,11 @@
                     lowerBgTimer = null;
                     if (destroyed || paused || activeRow === 0) return;
                     var rawPath = card.backdrop_path ||
-                        (extraItem && extraItem.still_path) ||
+                        (extraItem && (extraItem.still_path || extraItem.screen)) ||
+                        card.screen ||
                         card.background_image ||
                         card.poster ||
+                        card.card_poster ||
                         card.poster_path ||
                         card.img || '';
                     if (!rawPath) return;
@@ -11733,7 +11740,7 @@
                 var isShiki = !!(card && card.shikimori);
                 var innerCard = (card && card.card && !card.poster_path && !card.poster) ? card.card : card;
                 var posterUrl = resolveImgUrl(
-                    card.poster_path || card.poster || card.img || card.still_path ||
+                    card.poster_path || card.poster || card.img || card.screen || card.card_poster || card.still_path ||
                     (innerCard ? (innerCard.poster_path || innerCard.poster || innerCard.backdrop_path || innerCard.img) : ''),
                     'w342'
                 );
@@ -11875,6 +11882,70 @@
                 return $card;
             }
 
+            function createShotCard(shotItem, rowObj, cardIdx) {
+                var imgPath = shotItem.screen || shotItem.img || shotItem.card_poster || '';
+                var imgUrl = resolveImgUrl(imgPath, 'w500');
+                var title = shotItem.card_title || shotItem.title || '';
+                var year = shotItem.card_year ? String(shotItem.card_year).slice(0, 4) : '';
+                var likedCount = parseInt(shotItem.liked, 10) || 0;
+                var likedBadge = '';
+                if (likedCount > 0) {
+                    var shortNum = (Lampa.Utils && typeof Lampa.Utils.bigNumberToShort === 'function')
+                        ? Lampa.Utils.bigNumberToShort(likedCount)
+                        : String(likedCount);
+                    likedBadge = '♥ ' + shortNum;
+                }
+
+                var linkedCard = {
+                    id: shotItem.card_id || shotItem.id,
+                    title: title,
+                    name: shotItem.card_type === 'tv' ? title : undefined,
+                    original_name: shotItem.card_type === 'tv' ? title : undefined,
+                    release_date: year,
+                    poster_path: shotItem.card_poster || '',
+                    screen: shotItem.screen || '',
+                    card_poster: shotItem.card_poster || ''
+                };
+
+                var $card = $(
+                    '<div class="tv-home-wide tv-home-wide--shot selector">' +
+                        '<div class="tv-home-wide__box">' +
+                            '<img class="tv-home-wide__img" loading="lazy" alt="" />' +
+                            '<div class="tv-home-wide__vignette"></div>' +
+                            (likedBadge ? '<div class="tv-home-wide__badge">' + escapeHtml(likedBadge) + '</div>' : '') +
+                        '</div>' +
+                        '<div class="tv-home-wide__title"></div>' +
+                        (year ? '<div class="tv-home-wide__sub"></div>' : '') +
+                    '</div>'
+                );
+
+                var $img = $card.find('.tv-home-wide__img');
+                if (imgUrl) {
+                    $img.on('load', function () { $img.addClass('is-loaded'); });
+                    $img.attr('src', imgUrl);
+                    if ($img[0] && $img[0].complete && $img[0].naturalWidth > 0) {
+                        $img.addClass('is-loaded');
+                    }
+                }
+                $card.find('.tv-home-wide__title').text(title);
+                if (year) $card.find('.tv-home-wide__sub').text(year);
+
+                bindCardEvents($card, rowObj, linkedCard, cardIdx, null, function () {
+                    try {
+                        if (shotItem.params && typeof shotItem.params.createInstance === 'function') {
+                            var inst = shotItem.params.createInstance(shotItem);
+                            if (inst && typeof inst.emit === 'function') {
+                                inst.emit('enter');
+                                return;
+                            }
+                        }
+                    } catch (e) {}
+                    if (linkedCard.id) openMovieCard(linkedCard);
+                });
+
+                return $card;
+            }
+
             function createMoreTile(rowObj, isWide, onMoreFn) {
                 var moreText = (Lampa.Lang && Lampa.Lang.translate('more')) || t('tv_home_more_action');
                 var $tile = $(
@@ -11950,6 +12021,13 @@
                 } else if (spec.type === 'new_episodes') {
                     for (i = 0; i < spec.items.length; i++) {
                         $c = createNewEpisodeCard(spec.items[i], rowObj, i);
+                        $track.append($c);
+                        rowObj.elements.push($c[0]);
+                    }
+                } else if (spec.type === 'shots') {
+                    var shotLimit = Math.min(spec.items.length, 24);
+                    for (i = 0; i < shotLimit; i++) {
+                        $c = createShotCard(spec.items[i], rowObj, i);
                         $track.append($c);
                         rowObj.elements.push($c[0]);
                     }
@@ -12067,6 +12145,18 @@
                     if (HomeSections.isNativeContinueRow(r)) continue;
 
                     var blockId = HomeSections.identifyApiRowBlockId(r);
+                    if (blockId === 'shots') {
+                        specs.push({
+                            id: 'shots',
+                            type: 'shots',
+                            title: r.title || 'Shots',
+                            subtitle: '',
+                            items: r.results,
+                            data: r,
+                            onMore: null
+                        });
+                        continue;
+                    }
                     var isEpisodeRow = (blockId === 'upcoming_episodes') ||
                         !!(r.results[0] && r.results[0].card && r.results[0].episode);
 
