@@ -1468,6 +1468,7 @@
         }
 
         function seasonLabelNum(key) {
+            if (key === '0') return 0;
             return key === '-1' ? 1 : (parseInt(key, 10) || 1);
         }
 
@@ -1796,12 +1797,35 @@
                     }
 
                     if (voicesArr.length) {
-                        parsed.seasons.push({
-                            key: sKey,
-                            num: sNum,
-                            label: t('tv_season_short') + ' ' + sNum,
-                            voices: voicesArr
-                        });
+                        var existingSeason = null;
+                        for (var ex = 0; ex < parsed.seasons.length; ex++) {
+                            if (parsed.seasons[ex].num === sNum) {
+                                existingSeason = parsed.seasons[ex];
+                                break;
+                            }
+                        }
+                        if (existingSeason) {
+                            for (var nv = 0; nv < voicesArr.length; nv++) {
+                                var dupVoice = false;
+                                for (var ev = 0; ev < existingSeason.voices.length; ev++) {
+                                    if (existingSeason.voices[ev].name === voicesArr[nv].name) {
+                                        dupVoice = true;
+                                        break;
+                                    }
+                                }
+                                if (!dupVoice) existingSeason.voices.push(voicesArr[nv]);
+                            }
+                        } else {
+                            var sLabel = sNum === 0
+                                ? (Lampa.Lang.translate('title_specials') !== 'title_specials' ? Lampa.Lang.translate('title_specials') : 'Спецвыпуски')
+                                : (t('tv_season_short') + ' ' + sNum);
+                            parsed.seasons.push({
+                                key: sKey,
+                                num: sNum,
+                                label: sLabel,
+                                voices: voicesArr
+                            });
+                        }
                     }
                 }
             } else if (pl.movie && pl.movie.length) {
@@ -13533,8 +13557,9 @@
             '.tv-head-hidden{display:none !important}' +
 
             /* --- Full Card Global Surface & Transparent Header (Figma 181:3460) --- */
+            'body.tv-full-active{background:#111214}' +
             'body.tv-full-active .background{opacity:0 !important;pointer-events:none !important}' +
-            'body.tv-full-active .wrap__content{padding-top:0 !important;background:#111214}' +
+            'body.tv-full-active .wrap__content{background:#111214}' +
             'body.tv-full-active .head{background:-webkit-linear-gradient(top,rgba(17,18,20,.78) 0%,rgba(17,18,20,0) 100%) !important;background:linear-gradient(180deg,rgba(17,18,20,.78) 0%,rgba(17,18,20,0) 100%) !important;z-index:20}' +
             'body.tv-full-active .activity--active{background:#111214}' +
             'body.tv-full-active .activity--active .items-line__head{padding-left:3.2em;padding-right:3.2em}' +
@@ -13545,15 +13570,15 @@
             'body.tv-full-active .activity--active .activity__body{position:relative;z-index:2}' +
             'body.tv-full-active .activity--active .activity__body>.full-start,body.tv-full-active .activity--active .activity__body>div{position:relative;z-index:1}' +
             'body.tv-full-active .activity--active .activity__body .scroll,body.tv-full-active .activity--active .activity__body .scroll__content{position:relative;z-index:2}' +
-            '.full-start__background.tv-card__background{position:absolute !important;left:0 !important;top:0 !important;width:100% !important;height:86vh !important;object-fit:cover;object-position:center 22%;z-index:0 !important;-webkit-mask-image:none !important;mask-image:none !important;-webkit-transition:opacity .65s ease,filter .35s ease !important;transition:opacity .65s ease,filter .35s ease !important;pointer-events:none}' +
+            '.full-start__background.tv-card__background{position:absolute !important;left:0 !important;top:-5.5em !important;width:100% !important;height:95vh !important;object-fit:cover;object-position:center 22%;z-index:0 !important;-webkit-mask-image:none !important;mask-image:none !important;-webkit-transition:opacity .65s ease,filter .35s ease !important;transition:opacity .65s ease,filter .35s ease !important;pointer-events:none}' +
             '.full-start__background.tv-card__background.loaded:not(.dim):not(.tv-bg--hidden):not(.tv-bg--fading){opacity:1 !important}' +
             '.full-start__background.tv-card__background.dim{opacity:.14 !important;filter:blur(6px)}' +
             '.full-start__background.tv-card__background.tv-bg--fading{opacity:0 !important}' +
             '.full-start__background.tv-card__background.tv-bg--hidden{opacity:0 !important}' +
-            '.tv-card__scrim{position:absolute;left:0;top:0;width:100%;height:88vh;z-index:1;pointer-events:none}' +
+            '.tv-card__scrim{position:absolute;left:0;top:-5.5em;width:100%;height:97vh;z-index:1;pointer-events:none}' +
             '.tv-card__scrim-x{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(left,rgba(17,18,20,.92) 0%,rgba(17,18,20,.65) 36%,rgba(17,18,20,.10) 74%,rgba(17,18,20,0) 100%);background:linear-gradient(90deg,rgba(17,18,20,.92) 0%,rgba(17,18,20,.65) 36%,rgba(17,18,20,.10) 74%,rgba(17,18,20,0) 100%)}' +
             '.tv-card__scrim-y{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(top,rgba(17,18,20,.52) 0%,rgba(17,18,20,.05) 30%,rgba(17,18,20,.86) 80%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.52) 0%,rgba(17,18,20,.05) 30%,rgba(17,18,20,.86) 80%,#111214 100%)}' +
-            '.tv-bg-trailer{position:absolute;left:0;top:0;width:100%;height:86vh;z-index:0;overflow:hidden;pointer-events:none;opacity:.01;-webkit-transition:opacity .7s ease;transition:opacity .7s ease}' +
+            '.tv-bg-trailer{position:absolute;left:0;top:-5.5em;width:100%;height:95vh;z-index:0;overflow:hidden;pointer-events:none;opacity:.01;-webkit-transition:opacity .7s ease;transition:opacity .7s ease}' +
             '.tv-bg-trailer.tv-bg-trailer--visible{opacity:1}' +
             '.tv-bg-trailer.tv-bg-trailer--paused{opacity:0 !important}' +
             '.tv-bg-trailer__wrap{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none}' +
@@ -13561,7 +13586,7 @@
 
             /* --- Hero Layout (Netflix Card — Figma 181:3460) --- */
             '.full-start-new.tv-card{position:relative;z-index:2;padding:0;margin-bottom:.6em}' +
-            '.full-start-new.tv-card .full-start-new__body{min-height:74vh;padding:5.4em 3.2em 2.8em 3.2em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;box-sizing:border-box}' +
+            '.full-start-new.tv-card .full-start-new__body{min-height:66vh;padding:1.4em 3.2em 2.2em 3.2em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;box-sizing:border-box}' +
             '.full-start-new.tv-card .tv-hero__columns{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;width:100%}' +
             '.tv-hero__left{-webkit-box-flex:1;-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;padding-right:2.4em;max-width:52em}' +
             '.tv-hero__right{-webkit-flex-shrink:0;flex-shrink:0;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;padding-bottom:.2em}' +
@@ -13704,18 +13729,18 @@
             '.tv-descr__genres-list,.tv-descr__other-tags{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.55em}' +
             '.tv-descr__tags-row .tag-count{margin:0;min-height:2.25em;padding:0;border-radius:.52em;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-transition:background-color .16s,color .16s,border-color .16s;transition:background-color .16s,color .16s,border-color .16s}' +
             '.tv-descr__tags-row .tag-count__name{padding:.42em .88em;font-size:.86em;font-weight:600;color:rgba(255,255,255,.88)}' +
-            '.tv-descr__tags-row .tag-count__count{padding:.42em .65em .42em 0;font-size:.8em;color:rgba(255,255,255,.5)}' +
+            '.tv-descr__tags-row .tag-count__count{background:transparent !important;padding:.42em .75em .42em 0 !important;margin:0 !important;border-radius:0 !important;font-size:.82em;font-weight:600;color:rgba(255,255,255,.52) !important}' +
             '.tv-descr__tags-row .tag-count.focus{background:#fff !important;border-color:#fff !important}' +
             '.tv-descr__tags-row .tag-count.focus .tag-count__name,.tv-descr__tags-row .tag-count.focus .tag-count__count{color:#0b0c0e !important}' +
 
             /* --- Actors Vertical Portrait Cards (Figma 181:3460) --- */
-            'body.tv-full-active .full-person{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;width:10.4em;padding:0 !important;background:transparent !important;border-radius:0;-webkit-flex-shrink:0;flex-shrink:0;-webkit-transition:-webkit-transform .2s ease;transition:transform .2s ease}' +
+            'body.tv-full-active .full-person{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;width:10.4em;height:auto !important;overflow:visible !important;padding:0 !important;margin-right:1.15em !important;background:transparent !important;border-radius:0;-webkit-flex-shrink:0;flex-shrink:0;-webkit-transition:-webkit-transform .2s ease;transition:transform .2s ease}' +
             'body.tv-full-active .full-person::after{display:none !important}' +
             'body.tv-full-active .full-person__photo{position:relative;width:100%;height:12.6em;margin:0 0 .55em 0 !important;border-radius:.68em;overflow:hidden;background:#191b22;box-shadow:0 6px 20px rgba(0,0,0,.38);-webkit-transition:box-shadow .18s ease;transition:box-shadow .18s ease}' +
             'body.tv-full-active .full-person__photo img{width:100%;height:100%;object-fit:cover;border-radius:.68em}' +
-            'body.tv-full-active .full-person__body{padding:0 !important;width:100%}' +
-            'body.tv-full-active .full-person__name{font-size:.92em;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}' +
-            'body.tv-full-active .full-person__role{margin-top:.16em;font-size:.78em;color:rgba(255,255,255,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}' +
+            'body.tv-full-active .full-person__body{position:static !important;display:block !important;opacity:1 !important;background:none !important;padding:0 !important;margin:0 !important;width:100%}' +
+            'body.tv-full-active .full-person__name{display:block !important;opacity:1 !important;font-size:.92em;font-weight:700;color:#fff !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}' +
+            'body.tv-full-active .full-person__role{display:block !important;opacity:1 !important;margin-top:.16em;font-size:.78em;color:rgba(255,255,255,.52) !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}' +
             'body.tv-full-active .full-person.focus{-webkit-transform:scale(1.045);transform:scale(1.045);z-index:5}' +
             'body.tv-full-active .full-person.focus .full-person__photo{box-shadow:0 0 0 .16em #fff,0 14px 32px rgba(0,0,0,.68)}' +
 
