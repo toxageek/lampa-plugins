@@ -13542,20 +13542,22 @@
             'body.tv-full-active .activity--active .full-descr.tv-descr{padding:0 3.2em}' +
 
             /* --- Background, Scrim & Trailer --- */
+            'body.tv-full-active .activity--active .activity__body{position:relative;z-index:2}' +
+            'body.tv-full-active .activity--active .activity__body>.full-start,body.tv-full-active .activity--active .activity__body>div{position:relative;z-index:1}' +
+            'body.tv-full-active .activity--active .activity__body .scroll,body.tv-full-active .activity--active .activity__body .scroll__content{position:relative;z-index:2}' +
             '.full-start__background.tv-card__background{position:absolute !important;left:0 !important;top:0 !important;width:100% !important;height:86vh !important;object-fit:cover;object-position:center 22%;z-index:0 !important;-webkit-mask-image:none !important;mask-image:none !important;-webkit-transition:opacity .65s ease,filter .35s ease !important;transition:opacity .65s ease,filter .35s ease !important;pointer-events:none}' +
             '.full-start__background.tv-card__background.loaded:not(.dim):not(.tv-bg--hidden):not(.tv-bg--fading){opacity:1 !important}' +
             '.full-start__background.tv-card__background.dim{opacity:.14 !important;filter:blur(6px)}' +
             '.full-start__background.tv-card__background.tv-bg--fading{opacity:0 !important}' +
             '.full-start__background.tv-card__background.tv-bg--hidden{opacity:0 !important}' +
             '.tv-card__scrim{position:absolute;left:0;top:0;width:100%;height:88vh;z-index:1;pointer-events:none}' +
-            '.tv-card__scrim-x{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(left,rgba(17,18,20,.96) 0%,rgba(17,18,20,.74) 38%,rgba(17,18,20,.16) 76%,rgba(17,18,20,.06) 100%);background:linear-gradient(90deg,rgba(17,18,20,.96) 0%,rgba(17,18,20,.74) 38%,rgba(17,18,20,.16) 76%,rgba(17,18,20,.06) 100%)}' +
-            '.tv-card__scrim-y{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(top,rgba(17,18,20,.56) 0%,rgba(17,18,20,.08) 32%,rgba(17,18,20,.88) 80%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.56) 0%,rgba(17,18,20,.08) 32%,rgba(17,18,20,.88) 80%,#111214 100%)}' +
+            '.tv-card__scrim-x{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(left,rgba(17,18,20,.92) 0%,rgba(17,18,20,.65) 36%,rgba(17,18,20,.10) 74%,rgba(17,18,20,0) 100%);background:linear-gradient(90deg,rgba(17,18,20,.92) 0%,rgba(17,18,20,.65) 36%,rgba(17,18,20,.10) 74%,rgba(17,18,20,0) 100%)}' +
+            '.tv-card__scrim-y{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(top,rgba(17,18,20,.52) 0%,rgba(17,18,20,.05) 30%,rgba(17,18,20,.86) 80%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.52) 0%,rgba(17,18,20,.05) 30%,rgba(17,18,20,.86) 80%,#111214 100%)}' +
             '.tv-bg-trailer{position:absolute;left:0;top:0;width:100%;height:86vh;z-index:0;overflow:hidden;pointer-events:none;opacity:.01;-webkit-transition:opacity .7s ease;transition:opacity .7s ease}' +
             '.tv-bg-trailer.tv-bg-trailer--visible{opacity:1}' +
             '.tv-bg-trailer.tv-bg-trailer--paused{opacity:0 !important}' +
             '.tv-bg-trailer__wrap{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none}' +
             '.tv-bg-trailer__wrap iframe{position:absolute;left:50%;top:50%;border:0;display:block;pointer-events:none;-webkit-transform-origin:center center;transform-origin:center center}' +
-            'body.tv-full-active .activity--active .activity__body,body.tv-full-active .activity--active>.scroll{position:relative;z-index:2}' +
 
             /* --- Hero Layout (Netflix Card — Figma 181:3460) --- */
             '.full-start-new.tv-card{position:relative;z-index:2;padding:0;margin-bottom:.6em}' +
@@ -13590,6 +13592,7 @@
             '.tv-card-meta__year{font-weight:700;color:#fff}' +
             '.tv-card-meta__stats{display:-webkit-inline-box;display:-webkit-inline-flex;display:inline-flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;color:rgba(255,255,255,.84)}' +
             '.tv-card-meta__dot{margin:0 .48em;color:rgba(255,255,255,.45)}' +
+            '.tv-card-meta__dot:first-child{margin-left:0}' +
             '.full-start-new.tv-card .full-start__pg.tv-card-chip{margin:0;padding:.24em .6em;border-radius:.38em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.30);font-size:.86em;font-weight:600;color:#fff;line-height:1.15}' +
 
             /* Next Episode Indicator & Short Synopsis */
