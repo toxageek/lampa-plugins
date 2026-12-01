@@ -122,6 +122,42 @@
             en: 'Show text title first and swap with TMDB logo once loaded',
             be: 'Паказваць назву тэкстам і замяняць на лагатып з TMDB пасля загрузкі'
         },
+        tv_settings_cub_sync_title: {
+            ru: 'Синхронизация настроек через CUB',
+            uk: 'Синхронізація налаштувань через CUB',
+            en: 'Sync settings via CUB',
+            be: 'Сінхранізацыя налад праз CUB'
+        },
+        tv_settings_cub_sync_descr: {
+            ru: 'Синхронизировать настройки шапки, главной, карточки, рейтингов и Shikimori между устройствами (нужен CUB Premium)',
+            uk: 'Синхронізувати налаштування шапки, головної, картки, рейтингів і Shikimori між пристроями (потрібен CUB Premium)',
+            en: 'Sync header, home, card, ratings, and Shikimori settings across devices (requires CUB Premium)',
+            be: 'Сінхранізаваць налады шапкі, галоўнай, карткі, рэйтынгаў і Shikimori паміж прыладамі (патрэбен CUB Premium)'
+        },
+        tv_settings_cub_push_title: {
+            ru: 'Выгрузить настройки в CUB',
+            uk: 'Вивантажити налаштування в CUB',
+            en: 'Upload settings to CUB',
+            be: 'Выгрузіць налады ў CUB'
+        },
+        tv_settings_cub_push_descr: {
+            ru: 'Принудительно отправить все текущие настройки плагина в облако CUB',
+            uk: 'Примусово відправити всі поточні налаштування плагіна у хмару CUB',
+            en: 'Force upload all current plugin settings to CUB cloud',
+            be: 'Прымусова адправіць усе бягучыя налады плагіна ў воблака CUB'
+        },
+        tv_settings_cub_push_ok: {
+            ru: 'Настройки отправлены в CUB',
+            uk: 'Налаштування відправлено в CUB',
+            en: 'Settings uploaded to CUB',
+            be: 'Налады адпраўлены ў CUB'
+        },
+        tv_settings_cub_disabled: {
+            ru: 'Сначала включите синхронизацию настроек через CUB',
+            uk: 'Спочатку увімкніть синхронізацію налаштувань через CUB',
+            en: 'Enable CUB settings sync first',
+            be: 'Спачатку ўключыце сінхранізацыю налад праз CUB'
+        },
         tv_section_general: {
             ru: 'Основные',
             uk: 'Основні',
@@ -606,6 +642,18 @@
             uk: 'Додати пристрій на Filmix',
             en: 'Pair device on Filmix',
             be: 'Дадаць прыладу на Filmix'
+        },
+        tv_filmix_cub_sync_title: {
+            ru: 'Синхронизация токена через CUB',
+            uk: 'Синхронізація токена через CUB',
+            en: 'Sync token via CUB',
+            be: 'Сінхранізацыя токена праз CUB'
+        },
+        tv_filmix_cub_sync_descr: {
+            ru: 'Автоматически передавать токен и ID устройства Filmix на другие устройства (нужен CUB Premium)',
+            uk: 'Автоматично передавати токен і ID пристрою Filmix на інші пристрої (потрібен CUB Premium)',
+            en: 'Automatically sync Filmix token and device ID across devices (requires CUB Premium)',
+            be: 'Аўтаматычна перадаваць токен і ID прылады Filmix на іншыя прылады (патрэбен CUB Premium)'
         },
         tv_filmix_nodevice: {
             ru: 'Устройство не авторизовано',
@@ -3004,6 +3052,124 @@
             };
         }
 
+        var CUB_SYNC_KEY = 'tv_filmix_cub_sync';
+        var applyingCubSync = false;
+        var cubSyncInitialized = false;
+
+        function isCubSyncEnabled() {
+            return getBoolSetting('tv_filmix_cub_sync_enabled', true);
+        }
+
+        function pushCubSync(allowClear) {
+            if (!isCubSyncEnabled() || applyingCubSync) return;
+            try {
+                var tok = String(getToken() || '').trim();
+                var store = Lampa.Storage.get(CUB_SYNC_KEY, {});
+                if (!store || typeof store !== 'object' || Array.isArray(store)) store = {};
+
+                if (tok) {
+                    var uid = String(getUid() || '').trim();
+                    var rawProxy = String(Lampa.Storage.value('tv_filmix_proxy', '') || '').trim();
+                    var next = {
+                        token: tok,
+                        dev_id: uid
+                    };
+                    if (rawProxy && rawProxy !== DEFAULT_PROXY) {
+                        next.proxy = rawProxy;
+                    }
+                    if (store.token === next.token && store.dev_id === next.dev_id && (store.proxy || '') === (next.proxy || '')) {
+                        return;
+                    }
+                    Lampa.Storage.set(CUB_SYNC_KEY, next);
+                } else if (allowClear) {
+                    if (typeof Lampa.Storage.remove === 'function') {
+                        Lampa.Storage.remove(CUB_SYNC_KEY, 'token');
+                    }
+                    if (store.token) {
+                        var cleaned = {};
+                        for (var k in store) {
+                            if (Object.prototype.hasOwnProperty.call(store, k) && k !== 'token') {
+                                cleaned[k] = store[k];
+                            }
+                        }
+                        Lampa.Storage.set(CUB_SYNC_KEY, cleaned);
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function pullCubSync(remoteObj) {
+            if (!isCubSyncEnabled() || applyingCubSync) return false;
+            try {
+                var data = (remoteObj && typeof remoteObj === 'object' && !Array.isArray(remoteObj))
+                    ? remoteObj
+                    : Lampa.Storage.get(CUB_SYNC_KEY, {});
+                if (!data || typeof data !== 'object') return false;
+
+                var remoteToken = String(data.token || '').trim();
+                var remoteDevId = String(data.dev_id || '').trim();
+                var remoteProxy = String(data.proxy || '').trim();
+                if (!remoteToken) return false;
+
+                var curToken = String(Lampa.Storage.value('tv_filmix_token', '') || '').trim();
+                var curUid = String(Lampa.Storage.value('tv_filmix_uid', '') || '').trim();
+                var curProxy = String(Lampa.Storage.value('tv_filmix_proxy', '') || '').trim();
+
+                var tokenChanged = remoteToken !== curToken;
+                var uidChanged = !!(remoteDevId && remoteDevId !== curUid);
+                var proxyChanged = !!(remoteProxy && (!curProxy || curProxy === DEFAULT_PROXY) && remoteProxy !== curProxy);
+
+                if (!tokenChanged && !uidChanged && !proxyChanged) return false;
+
+                applyingCubSync = true;
+                try {
+                    if (uidChanged) Lampa.Storage.set('tv_filmix_uid', remoteDevId);
+                    if (proxyChanged) Lampa.Storage.set('tv_filmix_proxy', remoteProxy);
+                    if (tokenChanged) Lampa.Storage.set('tv_filmix_token', remoteToken);
+                } finally {
+                    applyingCubSync = false;
+                }
+
+                resetCache();
+                markSettingsDirty();
+                try {
+                    $('[data-name="tv_filmix_token"] .settings-param__value').text(remoteToken);
+                    if (proxyChanged) $('[data-name="tv_filmix_proxy"] .settings-param__value').text(remoteProxy);
+                } catch (domErr) {}
+                fetchUserProfile(remoteToken, null, function () {});
+                return true;
+            } catch (e) {}
+            return false;
+        }
+
+        function initCubSync() {
+            if (cubSyncInitialized) return;
+            cubSyncInitialized = true;
+
+            if (Lampa.Manifest && Lampa.Manifest.app_digital >= 177 && Lampa.Storage.sync) {
+                try { Lampa.Storage.sync(CUB_SYNC_KEY, 'object_string'); } catch (e) {}
+            }
+
+            if (isCubSyncEnabled()) {
+                var localTok = String(getToken() || '').trim();
+                if (localTok) pushCubSync(false);
+                else pullCubSync();
+            }
+
+            Lampa.Listener.follow('worker_storage', function (ev) {
+                if (ev && ev.name === CUB_SYNC_KEY) {
+                    pullCubSync(ev.to || ev.from);
+                }
+            });
+
+            Lampa.Storage.listener.follow('change', function (ev) {
+                if (!ev || !ev.name) return;
+                if (ev.name === CUB_SYNC_KEY) {
+                    pullCubSync(ev.value);
+                }
+            });
+        }
+
         function resetCache() {
             postCache = {};
             searchCache = {};
@@ -3029,7 +3195,10 @@
             openFilmixPage: openFilmixPage,
             resetFilmixTemplates: resetFilmixTemplates,
             FilmixComponent: FilmixComponent,
-            resetCache: resetCache
+            resetCache: resetCache,
+            initCubSync: initCubSync,
+            pushCubSync: pushCubSync,
+            pullCubSync: pullCubSync
         };
     })();
 
@@ -6962,10 +7131,15 @@
         function migrateDefaultsIfNeeded() {
             try {
                 if (Lampa.Storage.get(DEFAULTS_VER_KEY, '') === '1') return;
-                for (var idx = 0; idx < ITEMS.length; idx++) {
-                    Lampa.Storage.set(ITEMS[idx].key, !!ITEMS[idx].def);
+                tvInternalMigrationActive = true;
+                try {
+                    for (var idx = 0; idx < ITEMS.length; idx++) {
+                        Lampa.Storage.set(ITEMS[idx].key, !!ITEMS[idx].def);
+                    }
+                    Lampa.Storage.set(DEFAULTS_VER_KEY, '1');
+                } finally {
+                    tvInternalMigrationActive = false;
                 }
-                Lampa.Storage.set(DEFAULTS_VER_KEY, '1');
             } catch (e) {}
         }
 
@@ -13335,6 +13509,255 @@
         };
     })();
 
+    var tvInternalMigrationActive = false;
+
+    /* ------------------------------------------------------------------ *
+     * Синхронизация настроек плагина через CUB (Lampa.Storage.sync)
+     * ------------------------------------------------------------------ */
+
+    var SettingsSync = (function () {
+        var SYNC_KEY = 'tv_plugin_settings_sync';
+        var applyingSync = false;
+        var initialized = false;
+        var pendingPushTimer = null;
+        var pendingKeys = {};
+
+        var STATIC_KEYS = [
+            'tv_show_logo',
+            'tv_bg_trailer',
+            'tv_show_imdb',
+            'tv_show_shikimori',
+            'tv_show_new_rating',
+            'tv_show_badges',
+            'card_sections_enabled',
+            'card_sections_order',
+            'tv_home_enabled',
+            'tv_home_hero_carousel',
+            'tv_home_card_size',
+            'tv_home_rows_mode',
+            'tv_home_order',
+            'shikimori_catalog_section',
+            'shikimori_catalog_order',
+            'shikimori_catalog_kind',
+            'shikimori_catalog_posters',
+            'shikimori_catalog_censored',
+            'shikimori_catalog_full_rating',
+            'shikimori_catalog_domain',
+            'shikimori_catalog_arm'
+        ];
+
+        function isSyncEnabled() {
+            return getBoolSetting('tv_settings_cub_sync', true);
+        }
+
+        function isSyncableKey(name) {
+            if (!name || typeof name !== 'string') return false;
+            if (STATIC_KEYS.indexOf(name) !== -1) return true;
+            if (name.indexOf('card_sections_show_') === 0) return true;
+            if (name.indexOf('head_filter_show_') === 0) return true;
+            if (name.indexOf('tv_home_show_') === 0) return true;
+            return false;
+        }
+
+        function serializeVal(val) {
+            if (val === true) return 'true';
+            if (val === false) return 'false';
+            if (val === null || typeof val === 'undefined') return '';
+            return String(val);
+        }
+
+        function deserializeVal(str) {
+            if (str === 'true' || str === true) return true;
+            if (str === 'false' || str === false) return false;
+            return str === null || typeof str === 'undefined' ? '' : String(str);
+        }
+
+        function getSyncStoreClone() {
+            var raw = Lampa.Storage.get(SYNC_KEY, {});
+            var out = {};
+            if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+                for (var k in raw) {
+                    if (Object.prototype.hasOwnProperty.call(raw, k) && isSyncableKey(k)) {
+                        out[k] = serializeVal(raw[k]);
+                    }
+                }
+            }
+            return out;
+        }
+
+        function flushPendingPush() {
+            pendingPushTimer = null;
+            if (!isSyncEnabled() || applyingSync) {
+                pendingKeys = {};
+                return;
+            }
+            var keys = Object.keys(pendingKeys);
+            pendingKeys = {};
+            if (!keys.length) return;
+
+            try {
+                var store = getSyncStoreClone();
+                var changed = false;
+                for (var i = 0; i < keys.length; i++) {
+                    var k = keys[i];
+                    var cur = Lampa.Storage.get(k, undefined);
+                    if (typeof cur === 'undefined') continue;
+                    var serialized = serializeVal(cur);
+                    if (store[k] !== serialized) {
+                        store[k] = serialized;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    Lampa.Storage.set(SYNC_KEY, store);
+                }
+            } catch (e) {}
+        }
+
+        function scheduleKeyPush(key) {
+            if (!isSyncEnabled() || applyingSync || tvInternalMigrationActive || !isSyncableKey(key)) return;
+            pendingKeys[key] = true;
+            if (pendingPushTimer) clearTimeout(pendingPushTimer);
+            pendingPushTimer = setTimeout(flushPendingPush, 120);
+        }
+
+        function collectLocalSyncableKeys() {
+            var found = {};
+            for (var i = 0; i < STATIC_KEYS.length; i++) {
+                found[STATIC_KEYS[i]] = true;
+            }
+            try {
+                if (window.localStorage) {
+                    for (var li = 0; li < window.localStorage.length; li++) {
+                        var lk = window.localStorage.key(li);
+                        if (isSyncableKey(lk)) found[lk] = true;
+                    }
+                }
+            } catch (e) {}
+            return Object.keys(found);
+        }
+
+        function pushAllCurrentSettings(notifyUser) {
+            if (!isSyncEnabled()) {
+                if (notifyUser) Lampa.Noty.show(t('tv_settings_cub_disabled'));
+                return false;
+            }
+            try {
+                var store = getSyncStoreClone();
+                var keys = collectLocalSyncableKeys();
+                var changed = false;
+                for (var i = 0; i < keys.length; i++) {
+                    var k = keys[i];
+                    var val = Lampa.Storage.get(k, undefined);
+                    if (typeof val === 'undefined' || val === null) continue;
+                    var ser = serializeVal(val);
+                    if (store[k] !== ser) {
+                        store[k] = ser;
+                        changed = true;
+                    }
+                }
+                if (changed || notifyUser) {
+                    Lampa.Storage.set(SYNC_KEY, store);
+                }
+                if (notifyUser) Lampa.Noty.show(t('tv_settings_cub_push_ok'));
+                return true;
+            } catch (e) {}
+            return false;
+        }
+
+        function pullFromCub(remoteObj) {
+            if (!isSyncEnabled() || applyingSync) return false;
+            try {
+                var data = (remoteObj && typeof remoteObj === 'object' && !Array.isArray(remoteObj))
+                    ? remoteObj
+                    : Lampa.Storage.get(SYNC_KEY, {});
+                if (!data || typeof data !== 'object') return false;
+
+                var headChanged = false;
+                var homeChanged = false;
+                var fullChanged = false;
+                var anyChanged = false;
+
+                applyingSync = true;
+                try {
+                    for (var k in data) {
+                        if (!Object.prototype.hasOwnProperty.call(data, k) || !isSyncableKey(k)) continue;
+                        var remoteStr = serializeVal(data[k]);
+                        var localCur = Lampa.Storage.get(k, undefined);
+                        if (typeof localCur !== 'undefined' && serializeVal(localCur) === remoteStr) continue;
+
+                        Lampa.Storage.set(k, deserializeVal(remoteStr));
+                        anyChanged = true;
+
+                        if (k.indexOf('head_filter_show_') === 0) headChanged = true;
+                        else if (k.indexOf('tv_home_') === 0 || k === 'shikimori_catalog_kind' || k === 'shikimori_catalog_posters' || k === 'shikimori_catalog_censored') homeChanged = true;
+                        else fullChanged = true;
+                    }
+                } finally {
+                    applyingSync = false;
+                }
+
+                if (!anyChanged) return false;
+
+                if (headChanged) {
+                    try {
+                        Lampa.Storage.set('tv_head_defaults_v2', '1');
+                        HeadFilter.applyAll();
+                    } catch (e1) {}
+                }
+                if (homeChanged) {
+                    try { HomeSections.applyCardSizeClass(); } catch (e2) {}
+                    markHomeSettingsDirty();
+                }
+                if (fullChanged) {
+                    markSettingsDirty();
+                }
+
+                var isSettingsOpen = $('body').hasClass('settings--open');
+                if (!isSettingsOpen) {
+                    maybeRefreshActiveCard();
+                }
+                return true;
+            } catch (e) {}
+            return false;
+        }
+
+        function init() {
+            if (initialized) return;
+            initialized = true;
+
+            if (Lampa.Manifest && Lampa.Manifest.app_digital >= 177 && Lampa.Storage.sync) {
+                try { Lampa.Storage.sync(SYNC_KEY, 'object_string'); } catch (e) {}
+            }
+
+            if (isSyncEnabled()) {
+                pullFromCub();
+            }
+
+            Lampa.Listener.follow('worker_storage', function (ev) {
+                if (ev && ev.name === SYNC_KEY) {
+                    pullFromCub(ev.to || ev.from);
+                }
+            });
+
+            Lampa.Storage.listener.follow('change', function (ev) {
+                if (!ev || !ev.name) return;
+                if (ev.name === SYNC_KEY) {
+                    pullFromCub(ev.value);
+                } else if (isSyncableKey(ev.name)) {
+                    scheduleKeyPush(ev.name);
+                }
+            });
+        }
+
+        return {
+            init: init,
+            pushAllCurrentSettings: pushAllCurrentSettings,
+            pullFromCub: pullFromCub,
+            isSyncableKey: isSyncableKey
+        };
+    })();
+
     /* ------------------------------------------------------------------ *
      * Единый раздел настроек плагина с подразделами
      * ------------------------------------------------------------------ */
@@ -13575,6 +13998,39 @@
             onChange: markSettingsDirty
         });
 
+        Lampa.SettingsApi.addParam({
+            component: PLUGIN_ID,
+            param: {
+                name: 'tv_settings_cub_sync',
+                type: 'trigger',
+                'default': true
+            },
+            field: {
+                name: t('tv_settings_cub_sync_title'),
+                description: t('tv_settings_cub_sync_descr')
+            },
+            onChange: function () {
+                if (getBoolSetting('tv_settings_cub_sync', true)) {
+                    SettingsSync.pullFromCub();
+                }
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: PLUGIN_ID,
+            param: {
+                name: 'tv_settings_cub_push_now',
+                type: 'button'
+            },
+            field: {
+                name: t('tv_settings_cub_push_title'),
+                description: t('tv_settings_cub_push_descr')
+            },
+            onChange: function () {
+                SettingsSync.pushAllCurrentSettings(true);
+            }
+        });
+
         // --- Подраздел: Рейтинги ---
         Lampa.SettingsApi.addParam({
             component: 'tv_plugin_ratings',
@@ -13631,6 +14087,26 @@
             onChange: markSettingsDirty
         });
 
+        // --- Подраздел: Filmix — тумблер синхронизации через CUB ---
+        Lampa.SettingsApi.addParam({
+            component: 'tv_plugin_filmix',
+            param: {
+                name: 'tv_filmix_cub_sync_enabled',
+                type: 'trigger',
+                'default': true
+            },
+            field: {
+                name: t('tv_filmix_cub_sync_title'),
+                description: t('tv_filmix_cub_sync_descr')
+            },
+            onChange: function () {
+                if (getBoolSetting('tv_filmix_cub_sync_enabled', true)) {
+                    if (Filmix.getToken()) Filmix.pushCubSync(false);
+                    else Filmix.pullCubSync();
+                }
+            }
+        });
+
         // --- Обработчики подраздела Filmix ---
         Lampa.Settings.listener.follow('open', function (e) {
             try {
@@ -13665,9 +14141,11 @@
             try {
                 if (e.name === 'tv_filmix_proxy') {
                     Filmix.resetCache();
+                    Filmix.pushCubSync(false);
                     markSettingsDirty();
                 } else if (e.name === 'tv_filmix_token') {
                     Filmix.resetCache();
+                    Filmix.pushCubSync(!e.value);
                     markSettingsDirty();
                     if (e.value) Filmix.fetchUserProfile(e.value);
                     else {
@@ -14210,6 +14688,8 @@
         if (Lampa.Manifest && Lampa.Manifest.app_digital >= 177 && Lampa.Storage.sync) {
             try { Lampa.Storage.sync('tv_filmix_choice', 'object_object'); } catch (e) {}
         }
+        Filmix.initCubSync();
+        SettingsSync.init();
 
         registerTemplatesAndStyles();
         HeadFilter.init();
