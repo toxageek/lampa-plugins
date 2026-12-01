@@ -1177,9 +1177,12 @@
 
     function getEpisodeTimeline(movie, season, episode) {
         var hash = makeEpisodeTimelineHash(movie, season, episode);
-        var view = Lampa.Timeline.view(hash);
+        var meta = (Lampa.Timeline && typeof Lampa.Timeline.link === 'function' && movie && movie.id)
+            ? Lampa.Timeline.link(movie, season, episode)
+            : undefined;
+        var view = Lampa.Timeline.view(hash, meta);
         if ((!view || !view.percent) && season > 10) {
-            var legacy = Lampa.Timeline.view(makeLegacyEpisodeTimelineHash(movie, season, episode));
+            var legacy = Lampa.Timeline.view(makeLegacyEpisodeTimelineHash(movie, season, episode), meta);
             if (legacy && legacy.percent > 0) return legacy;
         }
         return view || { hash: hash, percent: 0, time: 0, duration: 0 };
@@ -1198,6 +1201,102 @@
             }
         }
         return copy;
+    }
+
+    function resolvePreferredQualityUrl(defaultUrl, qualityMap) {
+        if (!qualityMap || typeof qualityMap !== 'object') return defaultUrl || '';
+        try {
+            if (Lampa.Player && typeof Lampa.Player.getUrlQuality === 'function') {
+                var lampaUrl = Lampa.Player.getUrlQuality(qualityMap, false);
+                if (lampaUrl) return lampaUrl;
+            }
+        } catch (e) {}
+
+        var preferredNum = parseInt(
+            (Lampa.Storage && typeof Lampa.Storage.field === 'function')
+                ? Lampa.Storage.field('video_quality_default')
+                : Lampa.Storage.get('video_quality_default', '1080'),
+            10
+        );
+        if (preferredNum > 0) {
+            for (var q in qualityMap) {
+                if (!Object.prototype.hasOwnProperty.call(qualityMap, q)) continue;
+                var val = qualityMap[q];
+                var url = (val && typeof val === 'object') ? val.url : (typeof val === 'string' ? val : '');
+                if (url && parseInt(q, 10) === preferredNum) return url;
+            }
+        }
+        return defaultUrl || '';
+    }
+
+    function isExternalPlayerLaunch(overridePlayer) {
+        var launch = overridePlayer || '';
+        if (launch === 'lampa' || launch === 'inner') return false;
+        if (!Lampa.Platform || typeof Lampa.Platform.is !== 'function') return false;
+
+        var pField = (Lampa.Storage && typeof Lampa.Storage.field === 'function')
+            ? Lampa.Storage.field('player')
+            : Lampa.Storage.get('player', 'inner');
+
+        if (Lampa.Platform.is('android')) {
+            return pField === 'android' || launch === 'android';
+        }
+        if (Lampa.Platform.is('apple_tv')) {
+            return !!(pField && pField !== 'inner' && pField !== 'lampa');
+        }
+        if (Lampa.Platform.is('apple')) {
+            return !!(pField && pField !== 'inner' && pField !== 'lampa' && pField !== 'ios');
+        }
+        if (typeof Lampa.Platform.macOS === 'function' && Lampa.Platform.macOS()) {
+            return !!(pField && pField !== 'inner' && pField !== 'lampa');
+        }
+        if (typeof Lampa.Platform.desktop === 'function' && Lampa.Platform.desktop()) {
+            return pField === 'other';
+        }
+        return false;
+    }
+
+    function buildEpisodeThumbnailUrl(movie, tmdbEp) {
+        var path = (tmdbEp && tmdbEp.still_path) ? tmdbEp.still_path : (movie && movie.backdrop_path ? movie.backdrop_path : '');
+        if (!path || !Lampa.TMDB || typeof Lampa.TMDB.image !== 'function') return '';
+        return Lampa.TMDB.image('t/p/w300' + path);
+    }
+
+    function bindEpisodeTimelineTracking(timeline, movie, ep, voiceName, onAfterMark) {
+        if (!timeline || typeof timeline.handler !== 'function' || !movie || !ep) return timeline;
+        var origHandler = timeline.handler;
+        var startedNotified = false;
+        var watchedMarked = false;
+
+        timeline.handler = function (percent, time, duration) {
+            var res = origHandler.call(this, percent, time, duration);
+            var pct = parseFloat(percent) || 0;
+            var tm = parseFloat(time) || 0;
+
+            if (pct > 0 || tm > 0) {
+                if (!startedNotified) {
+                    startedNotified = true;
+                    if (Filmix && typeof Filmix.saveChoice === 'function' && movie.id) {
+                        var patch = {
+                            last_season: ep.season,
+                            last_episode: ep.episode
+                        };
+                        if (voiceName) patch.voice_name = voiceName;
+                        Filmix.saveChoice(movie.id, patch);
+                    }
+                    if (onAfterMark) onAfterMark(ep);
+                }
+                if (pct >= 85 && !watchedMarked) {
+                    watchedMarked = true;
+                    if (Filmix && typeof Filmix.markEpisodeWatched === 'function') {
+                        Filmix.markEpisodeWatched(movie, ep.season, ep.episode, voiceName);
+                    }
+                    if (onAfterMark) onAfterMark(ep);
+                }
+            }
+            return res;
+        };
+        return timeline;
     }
 
     function formatDaysLeft(airDateStr) {
@@ -1752,8 +1851,7 @@
             }
 
             var file = qualityMap[qualitiesList[0] + 'p'] || (linkPrefix + maxQ + '.mp4' + queryStr);
-            var preferred = Lampa.Storage.get('video_quality_default', '1080') + 'p';
-            if (qualityMap[preferred]) file = qualityMap[preferred];
+            file = resolvePreferredQualityUrl(file, qualityMap);
 
             return {
                 file: file,
@@ -2110,7 +2208,27 @@
             var choice = getChoice(movie.id);
             var preferredVoice = choice.voice_name || '';
 
-            // 1. Сначала проверим сохранённый last_season/last_episode или таймлайны
+            // 1. Найдём последний начатый/просмотренный эпизод по Lampa.Timeline (важно после автопереключения во внешнем плеере)
+            var latestUpdated = 0;
+            var latestMatch = null;
+            for (var si = 0; si < parsed.seasons.length; si++) {
+                var sea = parsed.seasons[si];
+                var vm = findVoiceInSeason(sea, preferredVoice);
+                if (!vm) continue;
+                for (var ei = 0; ei < vm.voice.episodes.length; ei++) {
+                    var ep = vm.voice.episodes[ei];
+                    var tView = getEpisodeTimeline(movie, ep.season, ep.episode);
+                    if (tView && tView.percent > 0) {
+                        var upd = tView.updated || (si * 1000 + ei + 1);
+                        if (upd >= latestUpdated) {
+                            latestUpdated = upd;
+                            latestMatch = { si: si, sea: sea, vm: vm, ei: ei, ep: ep, percent: tView.percent, updated: tView.updated || 0 };
+                        }
+                    }
+                }
+            }
+
+            // 2. Проверим сохранённый last_season/last_episode, но если в Lampa.Timeline есть более свежий/дальнейший прогресс (после внешнего плеера) — используем его
             var targetSeasonIdx = -1;
             var targetEpNum = 0;
 
@@ -2124,7 +2242,6 @@
                 }
             }
 
-            // Проверяем, не досмотрена ли последняя серия (>= 90%), чтобы перейти к следующей
             if (targetSeasonIdx !== -1 && targetEpNum > 0) {
                 var sObj = parsed.seasons[targetSeasonIdx];
                 var vMatch = findVoiceInSeason(sObj, preferredVoice);
@@ -2138,7 +2255,19 @@
                     }
                 }
 
-                if (epIdx !== -1) {
+                var timelineIsNewer = false;
+                if (latestMatch && epIdx !== -1) {
+                    var sameAsSaved = (latestMatch.si === targetSeasonIdx && latestMatch.ei === epIdx);
+                    if (!sameAsSaved) {
+                        var savedUpd = (tl && tl.updated) ? tl.updated : 0;
+                        var isFurtherEpisode = (latestMatch.si > targetSeasonIdx) || (latestMatch.si === targetSeasonIdx && latestMatch.ei > epIdx);
+                        if ((latestMatch.updated && latestMatch.updated > savedUpd) || isFurtherEpisode) {
+                            timelineIsNewer = true;
+                        }
+                    }
+                }
+
+                if (epIdx !== -1 && !timelineIsNewer) {
                     if (tl && tl.percent >= 90) {
                         // Переходим на следующую серию
                         if (epIdx + 1 < eps.length) {
@@ -2173,26 +2302,6 @@
                         episode: eps[epIdx],
                         episodeIndex: epIdx
                     };
-                }
-            }
-
-            // 2. Если нет сохранённого last_episode — ищем по Lampa.Timeline последний начатый/просмотренный эпизод
-            var latestUpdated = 0;
-            var latestMatch = null;
-            for (var si = 0; si < parsed.seasons.length; si++) {
-                var sea = parsed.seasons[si];
-                var vm = findVoiceInSeason(sea, preferredVoice);
-                if (!vm) continue;
-                for (var ei = 0; ei < vm.voice.episodes.length; ei++) {
-                    var ep = vm.voice.episodes[ei];
-                    var tView = getEpisodeTimeline(movie, ep.season, ep.episode);
-                    if (tView && tView.percent > 0) {
-                        var upd = tView.updated || (si * 1000 + ei + 1);
-                        if (upd >= latestUpdated) {
-                            latestUpdated = upd;
-                            latestMatch = { si: si, sea: sea, vm: vm, ei: ei, ep: ep, percent: tView.percent };
-                        }
-                    }
                 }
             }
 
@@ -2255,34 +2364,50 @@
             }
 
             var playlist = [];
+            var firstIdx = -1;
             var makePlayItem = function (ep) {
                 var extra = buildQualityMap(ep.file, ep.quality, ep.qualities);
+                var resolvedUrl = resolvePreferredQualityUrl(extra.file, extra.quality);
+                if (!resolvedUrl) return null;
+
                 var tmdbEp = tmdbMap && tmdbMap[ep.episode];
                 var epTitle = tmdbEp && tmdbEp.name
                     ? (t('tv_season_short') + ' ' + ep.season + ', ' + t('tv_episode_short') + ' ' + ep.episode + ' — ' + tmdbEp.name)
                     : (t('tv_season_short') + ' ' + ep.season + ', ' + t('tv_episode_short') + ' ' + ep.episode);
-                var timeline = getEpisodeTimeline(movie, ep.season, ep.episode);
+                var timeline = bindEpisodeTimelineTracking(
+                    getEpisodeTimeline(movie, ep.season, ep.episode),
+                    movie,
+                    ep,
+                    voiceObj.name,
+                    onAfterMark
+                );
+                var thumb = buildEpisodeThumbnailUrl(movie, tmdbEp);
 
-                return {
+                var item = {
                     title: epTitle,
-                    url: extra.file,
+                    url: resolvedUrl,
                     quality: extra.quality,
                     timeline: timeline,
-                    card: movie,
                     season: ep.season,
                     episode: ep.episode,
+                    voice_name: voiceObj.name || '',
                     callback: function () {
                         markEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
                         if (onAfterMark) onAfterMark(ep);
                     }
                 };
+                if (thumb) item.thumbnail = thumb;
+                return item;
             };
 
             for (var i = 0; i < voiceObj.episodes.length; i++) {
-                playlist.push(makePlayItem(voiceObj.episodes[i]));
+                var built = makePlayItem(voiceObj.episodes[i]);
+                if (!built) continue;
+                if (i === epIndex) firstIdx = playlist.length;
+                playlist.push(built);
             }
 
-            var firstItem = playlist[epIndex];
+            var firstItem = firstIdx >= 0 ? playlist[firstIdx] : null;
             if (!firstItem || !firstItem.url) {
                 Lampa.Noty.show(t('tv_filmix_nolink'));
                 return;
@@ -2293,7 +2418,8 @@
             if (onAfterMark) onAfterMark(voiceObj.episodes[epIndex]);
 
             var first = clonePlayItem(firstItem);
-            if (playlist.length > 1) first.playlist = playlist;
+            first.card = movie;
+            if (playlist.length > 1) first.playlist = playlist.slice();
             Lampa.Player.play(first);
             Lampa.Player.playlist(playlist);
         }
@@ -3357,11 +3483,10 @@
                 }
             }
 
-            var preferred = Lampa.Storage.get('video_quality_default', '1080') + 'p';
             var result = [];
             for (var j = 0; j < order.length; j++) {
                 var item = map[order[j]];
-                if (item.qualitiesMap[preferred]) item.bestUrl = item.qualitiesMap[preferred];
+                item.bestUrl = resolvePreferredQualityUrl(item.bestUrl, item.qualitiesMap);
                 result.push(item);
             }
             return result;
@@ -3667,7 +3792,7 @@
             });
         }
 
-        function fetchEpisodeStream(movie, bwaSource, seasonNum, epNum, voiceName, net, cb) {
+        function fetchEpisodeStream(movie, bwaSource, seasonNum, epNum, voiceName, net, cb, timeoutMs) {
             var cached = getCachedVoiceStream(bwaSource.balanser, movie.id, seasonNum, epNum, voiceName);
             if (cached && cached.bestUrl) {
                 cb({ file: cached.bestUrl, quality: cached.qualitiesMap, subtitles: cached.subtitles });
@@ -3677,7 +3802,7 @@
             var base = getServerBase();
             var url = resolveUrl(base, bwaSource.url, buildQuery(movie, { season: seasonNum, episode: epNum }));
 
-            requestJson(net, url, 10000, function (json) {
+            requestJson(net, url, timeoutMs || 10000, function (json) {
                 var grouped = json && Array.isArray(json.streams) ? groupStreamsByVoice(json.streams) : [];
                 if (!grouped.length) {
                     cb(null);
@@ -3695,7 +3820,7 @@
             });
         }
 
-        function playEpisode(movie, parsedPost, voiceObj, epIndex, tmdbMap, onAfterMark) {
+        function playEpisode(movie, parsedPost, voiceObj, epIndex, tmdbMap, onAfterMark, options) {
             if (!parsedPost || !parsedPost.bwaSource || !voiceObj || !voiceObj.episodes || !voiceObj.episodes[epIndex]) {
                 Lampa.Noty.show(t('tv_filmix_nolink'));
                 return;
@@ -3703,8 +3828,17 @@
 
             var src = parsedPost.bwaSource;
             var targetEp = voiceObj.episodes[epIndex];
-            var loadNet = new Lampa.Reguest();
+            var forcePlayer = options && options.forcePlayer ? options.forcePlayer : '';
+            var needFullPlaylist = isExternalPlayerLaunch(forcePlayer) && voiceObj.episodes.length > 1;
+            var activeNets = [];
             var cancelled = false;
+
+            function clearActiveNets() {
+                for (var ni = 0; ni < activeNets.length; ni++) {
+                    try { activeNets[ni].clear(); } catch (e) {}
+                }
+                activeNets = [];
+            }
 
             function makeEpTitle(ep) {
                 var tmdbEp = tmdbMap && tmdbMap[ep.episode];
@@ -3721,76 +3855,200 @@
                 }
 
                 var playlist = [];
+                var firstIdx = -1;
                 for (var i = 0; i < voiceObj.episodes.length; i++) {
                     (function (ep, idx) {
-                        var timeline = getEpisodeTimeline(movie, ep.season, ep.episode);
+                        var tmdbEp = tmdbMap && tmdbMap[ep.episode];
+                        var timeline = bindEpisodeTimelineTracking(
+                            getEpisodeTimeline(movie, ep.season, ep.episode),
+                            movie,
+                            ep,
+                            voiceObj.name,
+                            onAfterMark
+                        );
+                        var thumb = buildEpisodeThumbnailUrl(movie, tmdbEp);
                         var item = {
                             title: makeEpTitle(ep),
                             timeline: timeline,
-                            card: movie,
                             season: ep.season,
                             episode: ep.episode,
+                            voice_name: voiceObj.name || '',
                             callback: function () {
                                 Filmix.markEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
                                 if (onAfterMark) onAfterMark(ep);
                             }
                         };
+                        if (thumb) item.thumbnail = thumb;
 
                         if (idx === epIndex) {
-                            item.url = streamData.file;
+                            var targetUrl = resolvePreferredQualityUrl(streamData.file, streamData.quality);
+                            if (!targetUrl) return;
+                            item.url = targetUrl;
                             if (streamData.quality) item.quality = streamData.quality;
                             if (streamData.subtitles) item.subtitles = streamData.subtitles;
-                        } else {
-                            var cached = getCachedVoiceStream(src.balanser, movie.id, ep.season, ep.episode, voiceObj.name);
-                            if (cached && cached.bestUrl) {
-                                item.url = cached.bestUrl;
+                            firstIdx = playlist.length;
+                            playlist.push(item);
+                            return;
+                        }
+
+                        var cached = getCachedVoiceStream(src.balanser, movie.id, ep.season, ep.episode, voiceObj.name);
+                        if (cached && cached.bestUrl) {
+                            var cachedUrl = resolvePreferredQualityUrl(cached.bestUrl, cached.qualitiesMap);
+                            if (cachedUrl) {
+                                item.url = cachedUrl;
                                 if (cached.qualitiesMap) item.quality = cached.qualitiesMap;
                                 if (cached.subtitles) item.subtitles = cached.subtitles;
-                            } else {
-                                item.url = function (done) {
-                                    var nextNet = new Lampa.Reguest();
-                                    fetchEpisodeStream(movie, src, ep.season, ep.episode, voiceObj.name, nextNet, function (res) {
-                                        if (res && res.file) {
-                                            item.url = res.file;
-                                            if (res.quality) item.quality = res.quality;
-                                            if (res.subtitles) item.subtitles = res.subtitles;
-                                        }
-                                        done();
-                                    });
-                                };
+                                playlist.push(item);
+                                return;
                             }
                         }
 
-                        playlist.push(item);
+                        // Для внешнего плеера элементы с function url всё равно отбрасываются ядром Lampa,
+                        // а для встроенного оставляем ленивую загрузку следующей серии
+                        if (!needFullPlaylist) {
+                            item.url = function (done) {
+                                var nextNet = new Lampa.Reguest();
+                                fetchEpisodeStream(movie, src, ep.season, ep.episode, voiceObj.name, nextNet, function (res) {
+                                    if (res && res.file) {
+                                        item.url = resolvePreferredQualityUrl(res.file, res.quality);
+                                        if (res.quality) item.quality = res.quality;
+                                        if (res.subtitles) item.subtitles = res.subtitles;
+                                    }
+                                    done();
+                                });
+                            };
+                            playlist.push(item);
+                        }
                     })(voiceObj.episodes[i], i);
                 }
 
-                var first = clonePlayItem(playlist[epIndex]);
+                if (firstIdx < 0 || !playlist[firstIdx] || !playlist[firstIdx].url) {
+                    Lampa.Noty.show(t('tv_filmix_nolink'));
+                    return;
+                }
+
+                var first = clonePlayItem(playlist[firstIdx]);
+                first.card = movie;
                 if (movie && movie.id) Lampa.Favorite.add('history', movie, 100);
                 Filmix.markEpisodeWatched(movie, targetEp.season, targetEp.episode, voiceObj.name);
                 if (onAfterMark) onAfterMark(targetEp);
 
-                if (playlist.length > 1) first.playlist = playlist;
+                if (playlist.length > 1) first.playlist = playlist.slice();
+                if (forcePlayer && Lampa.Player && typeof Lampa.Player.runas === 'function') {
+                    Lampa.Player.runas(forcePlayer);
+                }
                 Lampa.Player.play(first);
                 Lampa.Player.playlist(playlist);
             }
 
-            // Если поток уже в кэше — запускаем мгновенно без экрана загрузки
+            if (needFullPlaylist) {
+                var queue = [];
+                var totalEps = voiceObj.episodes.length;
+                var MAX_FULL_SEASON = 30;
+                var MAX_AHEAD = 24;
+
+                function maybeEnqueue(idx) {
+                    var ep = voiceObj.episodes[idx];
+                    if (!ep) return;
+                    var cached = getCachedVoiceStream(src.balanser, movie.id, ep.season, ep.episode, voiceObj.name);
+                    if (cached && cached.bestUrl) return;
+                    queue.push(idx);
+                }
+
+                maybeEnqueue(epIndex);
+                if (totalEps <= MAX_FULL_SEASON) {
+                    for (var fwd = epIndex + 1; fwd < totalEps; fwd++) maybeEnqueue(fwd);
+                    for (var bwd = 0; bwd < epIndex; bwd++) maybeEnqueue(bwd);
+                } else {
+                    var limitEnd = Math.min(totalEps, epIndex + 1 + MAX_AHEAD);
+                    for (var ahead = epIndex + 1; ahead < limitEnd; ahead++) maybeEnqueue(ahead);
+                }
+
+                if (!queue.length) {
+                    var cachedTarget = getCachedVoiceStream(src.balanser, movie.id, targetEp.season, targetEp.episode, voiceObj.name);
+                    launchWithStream(cachedTarget && cachedTarget.bestUrl
+                        ? { file: cachedTarget.bestUrl, quality: cachedTarget.qualitiesMap, subtitles: cachedTarget.subtitles }
+                        : null);
+                    return;
+                }
+
+                Lampa.Loading.start(function () {
+                    cancelled = true;
+                    clearActiveNets();
+                    Lampa.Loading.stop();
+                });
+
+                var MAX_CONCURRENT = 4;
+                var cursor = 0;
+                var pending = queue.length;
+                var targetResult = null;
+                var cachedNow = getCachedVoiceStream(src.balanser, movie.id, targetEp.season, targetEp.episode, voiceObj.name);
+                if (cachedNow && cachedNow.bestUrl) {
+                    targetResult = { file: cachedNow.bestUrl, quality: cachedNow.qualitiesMap, subtitles: cachedNow.subtitles };
+                }
+
+                var finishAll = function () {
+                    if (cancelled) return;
+                    Lampa.Loading.stop();
+                    clearActiveNets();
+                    if (!targetResult) {
+                        var recached = getCachedVoiceStream(src.balanser, movie.id, targetEp.season, targetEp.episode, voiceObj.name);
+                        if (recached && recached.bestUrl) {
+                            targetResult = { file: recached.bestUrl, quality: recached.qualitiesMap, subtitles: recached.subtitles };
+                        }
+                    }
+                    launchWithStream(targetResult);
+                };
+
+                var pump = function () {
+                    if (cancelled) return;
+                    if (pending <= 0) {
+                        finishAll();
+                        return;
+                    }
+                    while (!cancelled && cursor < queue.length && activeNets.length < MAX_CONCURRENT) {
+                        (function (qIdx) {
+                            var ep = voiceObj.episodes[qIdx];
+                            var reqNet = new Lampa.Reguest();
+                            activeNets.push(reqNet);
+                            var timeout = (qIdx === epIndex) ? 10000 : 5000;
+                            fetchEpisodeStream(movie, src, ep.season, ep.episode, voiceObj.name, reqNet, function (res) {
+                                var pos = activeNets.indexOf(reqNet);
+                                if (pos !== -1) activeNets.splice(pos, 1);
+                                if (qIdx === epIndex && res && res.file) targetResult = res;
+                                pending--;
+                                if (!cancelled) {
+                                    if (pending <= 0) finishAll();
+                                    else pump();
+                                }
+                            }, timeout);
+                        })(queue[cursor++]);
+                    }
+                };
+
+                pump();
+                return;
+            }
+
+            // Встроенный плеер: если поток уже в кэше — запускаем мгновенно без экрана загрузки
             var immediate = getCachedVoiceStream(src.balanser, movie.id, targetEp.season, targetEp.episode, voiceObj.name);
             if (immediate && immediate.bestUrl) {
                 launchWithStream({ file: immediate.bestUrl, quality: immediate.qualitiesMap, subtitles: immediate.subtitles });
                 return;
             }
 
+            var loadNet = new Lampa.Reguest();
+            activeNets.push(loadNet);
             Lampa.Loading.start(function () {
                 cancelled = true;
-                loadNet.clear();
+                clearActiveNets();
                 Lampa.Loading.stop();
             });
 
             fetchEpisodeStream(movie, src, targetEp.season, targetEp.episode, voiceObj.name, loadNet, function (res) {
                 if (cancelled) return;
                 Lampa.Loading.stop();
+                clearActiveNets();
                 launchWithStream(res);
             });
         }
@@ -5305,7 +5563,7 @@
             var parts = [];
             var dt = formatEpShortDate(airDateStr);
             if (dt) parts.push(dt);
-            if (isMarked || percent >= 90) {
+            if (percent >= 90 || (isMarked && percent <= 0)) {
                 parts.push(t('tv_watched_label'));
             } else if (percent > 0 && runtime > 0) {
                 var leftMin = Math.max(1, Math.round(runtime * (100 - percent) / 100));
@@ -5410,12 +5668,7 @@
                     focusTargetCard = $card[0];
                 }
 
-                $card.on('hover:focus hover:hover hover:touch', function () {
-                    activeRow = 1;
-                    lastCardEl = $card[0];
-                    epScroll.update($card, true);
-                    if (callbacks.onActive) callbacks.onActive();
-                }).on('hover:enter', function () {
+                function startEpisodePlayback(forcePlayer) {
                     var savePatch = {
                         season: selectedSeasonIdx,
                         voice: selectedVoiceIdx,
@@ -5431,20 +5684,39 @@
                         notifyChange();
                     };
                     if (parsedPost.provider === 'bwa') {
-                        BwaFallback.playEpisode(movie, parsedPost, voiceObj, idx, tmdbMap, afterPlay);
+                        BwaFallback.playEpisode(movie, parsedPost, voiceObj, idx, tmdbMap, afterPlay, forcePlayer ? { forcePlayer: forcePlayer } : null);
                     } else {
+                        if (forcePlayer && Lampa.Player && typeof Lampa.Player.runas === 'function') {
+                            Lampa.Player.runas(forcePlayer);
+                        }
                         Filmix.playEpisode(movie, voiceObj, idx, tmdbMap, afterPlay);
                     }
+                }
+
+                $card.on('hover:focus hover:hover hover:touch', function () {
+                    activeRow = 1;
+                    lastCardEl = $card[0];
+                    epScroll.update($card, true);
+                    if (callbacks.onActive) callbacks.onActive();
+                }).on('hover:enter', function () {
+                    startEpisodePlayback('');
                 }).on('hover:long', function () {
                     var enabled = Lampa.Controller.enabled().name;
                     var extra = ep.provider === 'bwa'
                         ? (ep.file ? { file: ep.file } : null)
                         : Filmix.buildQualityMap(ep.file, ep.quality, ep.qualities);
-                    var menu = [
-                        { title: Lampa.Lang.translate('torrent_parser_label_title'), mark: true },
-                        { title: Lampa.Lang.translate('torrent_parser_label_cancel_title'), unmark: true },
-                        { title: Lampa.Lang.translate('time_reset'), timeclear: true }
-                    ];
+                    var menu = [];
+                    if (Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('webos')) {
+                        menu.push({ title: Lampa.Lang.translate('player_lauch') + ' - WebOS', player: 'webos' });
+                    }
+                    if (Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('android')) {
+                        menu.push({ title: Lampa.Lang.translate('player_lauch') + ' - Android', player: 'android' });
+                    }
+                    menu.push({ title: Lampa.Lang.translate('player_lauch') + ' - Lampa', player: 'lampa' });
+                    menu.push({ title: t('tv_filmix_video'), separator: true });
+                    menu.push({ title: Lampa.Lang.translate('torrent_parser_label_title'), mark: true });
+                    menu.push({ title: Lampa.Lang.translate('torrent_parser_label_cancel_title'), unmark: true });
+                    menu.push({ title: Lampa.Lang.translate('time_reset'), timeclear: true });
                     if (extra && extra.file) menu.push({ title: Lampa.Lang.translate('copy_link'), copylink: true });
 
                     Lampa.Select.show({
@@ -5452,8 +5724,20 @@
                         items: menu,
                         onBack: function () { Lampa.Controller.toggle(enabled); },
                         onSelect: function (a) {
-                            if (a.mark) Filmix.markEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
-                            if (a.unmark) Filmix.unmarkEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
+                            if (a.mark) {
+                                Filmix.markEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
+                                var markTl = getEpisodeTimeline(movie, ep.season, ep.episode);
+                                markTl.percent = 100;
+                                Lampa.Timeline.update(markTl);
+                            }
+                            if (a.unmark) {
+                                Filmix.unmarkEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
+                                var unmarkTl = getEpisodeTimeline(movie, ep.season, ep.episode);
+                                if (unmarkTl.percent >= 90) {
+                                    unmarkTl.percent = 0; unmarkTl.time = 0; unmarkTl.duration = 0;
+                                    Lampa.Timeline.update(unmarkTl);
+                                }
+                            }
                             if (a.timeclear) {
                                 var curTl = getEpisodeTimeline(movie, ep.season, ep.episode);
                                 curTl.percent = 0; curTl.time = 0; curTl.duration = 0;
@@ -5469,6 +5753,9 @@
                             self.refreshProgress();
                             notifyChange();
                             Lampa.Controller.toggle(enabled);
+                            if (a.player) {
+                                startEpisodePlayback(a.player);
+                            }
                         }
                     });
                 });
@@ -6476,13 +6763,27 @@
             };
         }
 
-        // 9. Обновление прогресса и кнопки Play после возврата из плеера
+        // 9. Обновление прогресса и кнопки Play после возврата из встроенного или внешнего плеера
+        var timelineRefreshTimer = null;
         function onPlayerClose() {
+            if (cardDestroyed) return;
             updateHeroPlayLabel();
             if (seriesSection) seriesSection.refreshProgress();
         }
+        function onTimelineUpdate() {
+            if (cardDestroyed) return;
+            clearTimeout(timelineRefreshTimer);
+            timelineRefreshTimer = setTimeout(function () {
+                if (cardDestroyed) return;
+                updateHeroPlayLabel();
+                if (seriesSection) seriesSection.refreshProgress();
+            }, 150);
+        }
         if (Lampa.Player && Lampa.Player.listener) {
             Lampa.Player.listener.follow('close', onPlayerClose);
+        }
+        if (Lampa.Timeline && Lampa.Timeline.listener) {
+            Lampa.Timeline.listener.follow('update', onTimelineUpdate);
         }
 
         // 10. Очистка ресурсов и синхронизация при возврате на экран карточки (напр. со страницы Filmix)
@@ -6508,9 +6809,13 @@
                 }
             } else if (ev.type === 'destroy') {
                 cardDestroyed = true;
+                clearTimeout(timelineRefreshTimer);
                 Lampa.Listener.remove('activity', onActivityLifecycle);
                 if (Lampa.Player && Lampa.Player.listener) {
                     Lampa.Player.listener.remove('close', onPlayerClose);
+                }
+                if (Lampa.Timeline && Lampa.Timeline.listener) {
+                    Lampa.Timeline.listener.remove('update', onTimelineUpdate);
                 }
                 filmixNet.clear();
                 bwaNet.clear();
