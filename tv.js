@@ -727,6 +727,12 @@
             en: 'voices',
             be: 'агучак'
         },
+        tv_filmix_quality_fallback: {
+            ru: 'недоступно на сервере — запущено',
+            uk: 'недоступно на сервері — запущено',
+            en: 'unavailable on server — playing',
+            be: 'недаступна на серверы — запушчана'
+        },
         tv_filmix_video_server: {
             ru: 'Видео сервер',
             uk: 'Відео сервер',
@@ -1592,6 +1598,7 @@
         var pingAuthTimer = null;
         var postCache = {};
         var searchCache = {};
+        var urlProbeCache = {};
         var state = {
             maxQuality: 720,
             profileChecked: false
@@ -2012,6 +2019,172 @@
                 allQualities: qualityMap,
                 selectedQuality: qualitiesList[0] || maxQ
             };
+        }
+
+        function probeFilmixUrl(url, onDone) {
+            if (!url) {
+                onDone('dead');
+                return null;
+            }
+            if (Object.prototype.hasOwnProperty.call(urlProbeCache, url)) {
+                onDone(urlProbeCache[url] ? 'ok' : 'dead');
+                return null;
+            }
+            if (typeof XMLHttpRequest === 'undefined') {
+                onDone('unknown');
+                return null;
+            }
+
+            var finished = false;
+            var xhr = null;
+            function finish(status) {
+                if (finished) return;
+                finished = true;
+                onDone(status);
+            }
+
+            try {
+                xhr = new XMLHttpRequest();
+                xhr.open('HEAD', url, true);
+                xhr.timeout = 2500;
+                xhr.onload = function () {
+                    if (xhr.status >= 200 && xhr.status < 300) finish('ok');
+                    else if (xhr.status === 404 || xhr.status === 410) finish('dead');
+                    else finish('unknown');
+                };
+                xhr.onerror = function () {
+                    finish('fail');
+                };
+                xhr.ontimeout = function () {
+                    finish('unknown');
+                };
+                xhr.onabort = function () {
+                    finish('aborted');
+                };
+                xhr.send();
+            } catch (e) {
+                finish('unknown');
+            }
+            return xhr;
+        }
+
+        function resolveWorkingQualityExtra(extra, forcedQuality, onDone, activeXhrs) {
+            if (!extra || !extra.file || !extra.allQualities || typeof extra.allQualities !== 'object') {
+                onDone(extra, null);
+                return;
+            }
+
+            var allMap = extra.allQualities;
+            var allNums = [];
+            for (var qk in allMap) {
+                if (!Object.prototype.hasOwnProperty.call(allMap, qk)) continue;
+                var n = parseInt(qk, 10);
+                if (n > 0 && allMap[qk]) allNums.push(n);
+            }
+            allNums.sort(function (a, b) { return b - a; });
+
+            if (allNums.length <= 1) {
+                onDone(extra, null);
+                return;
+            }
+
+            // Определяем индекс текущего выбранного качества
+            var startIdx = 0;
+            for (var si = 0; si < allNums.length; si++) {
+                if (allMap[allNums[si] + 'p'] === extra.file) {
+                    startIdx = si;
+                    break;
+                }
+            }
+
+            var order = allNums.slice(startIdx);
+            if (order.length <= 1) {
+                onDone(extra, null);
+                return;
+            }
+
+            var requestedQ = order[0];
+            var failedUrls = [];
+            var failedQuals = {};
+            var cursor = 0;
+
+            function buildFilteredResult(workingQ, workingUrl) {
+                var filteredAll = {};
+                for (var fi = 0; fi < allNums.length; fi++) {
+                    var fq = allNums[fi];
+                    if (failedQuals[fq]) continue;
+                    var fUrl = allMap[fq + 'p'];
+                    if (fUrl && urlProbeCache[fUrl] !== false) {
+                        filteredAll[fq + 'p'] = fUrl;
+                    }
+                }
+                if (!filteredAll[workingQ + 'p']) filteredAll[workingQ + 'p'] = workingUrl;
+
+                var forced = parseInt(forcedQuality, 10) || 0;
+                var playerQualMap;
+                if (forced > 0) {
+                    playerQualMap = {};
+                    playerQualMap[workingQ + 'p'] = workingUrl;
+                } else {
+                    playerQualMap = filteredAll;
+                }
+
+                return {
+                    file: workingUrl,
+                    quality: playerQualMap,
+                    allQualities: filteredAll,
+                    selectedQuality: workingQ
+                };
+            }
+
+            function step() {
+                if (cursor >= order.length) {
+                    // Ни одно качество не ответило 200/206 (например, CDN без CORS-заголовков) —
+                    // не кэшируем как битые и запускаем исходную ссылку без даунгрейда
+                    onDone(extra, null);
+                    return;
+                }
+
+                var q = order[cursor++];
+                var candidateUrl = allMap[q + 'p'];
+                var reqRef = null;
+                reqRef = probeFilmixUrl(candidateUrl, function (status) {
+                    if (activeXhrs && reqRef) {
+                        var pos = activeXhrs.indexOf(reqRef);
+                        if (pos !== -1) activeXhrs.splice(pos, 1);
+                    }
+                    if (status === 'aborted') return;
+
+                    if (status === 'ok') {
+                        urlProbeCache[candidateUrl] = true;
+                        for (var di = 0; di < failedUrls.length; di++) {
+                            urlProbeCache[failedUrls[di]] = false;
+                        }
+                        if (q === requestedQ && !failedUrls.length) {
+                            onDone(extra, null);
+                        } else {
+                            onDone(buildFilteredResult(q, candidateUrl), { requested: requestedQ, actual: q });
+                        }
+                        return;
+                    }
+
+                    if (status === 'unknown') {
+                        // Таймаут / 405 / нет XHR — не гадаем
+                        if (cursor === 1) onDone(extra, null);
+                        else step();
+                        return;
+                    }
+
+                    // 'dead' (404/410) или 'fail' (nginx 404 без ACAO) — пробуем следующее качество ниже
+                    failedUrls.push(candidateUrl);
+                    failedQuals[q] = true;
+                    step();
+                });
+
+                if (activeXhrs && reqRef) activeXhrs.push(reqRef);
+            }
+
+            step();
         }
 
         function parsePost(data) {
@@ -2527,13 +2700,19 @@
             }
 
             var optQuality = (options && options.quality) ? (parseInt(options.quality, 10) || 0) : 0;
+            var forcePlayer = (options && options.forcePlayer) ? options.forcePlayer : '';
             var forcedQuality = optQuality || ((movie && movie.id) ? (parseInt(getChoice(movie.id).quality, 10) || 0) : 0);
-            var playlist = [];
+            var isExternal = isExternalPlayerLaunch(forcePlayer);
+
+            var rawEntries = [];
             var firstIdx = -1;
-            var makePlayItem = function (ep) {
+
+            for (var i = 0; i < voiceObj.episodes.length; i++) {
+                var ep = voiceObj.episodes[i];
                 var extra = buildQualityMap(ep.file, ep.quality, ep.qualities, forcedQuality);
                 var resolvedUrl = forcedQuality ? extra.file : resolvePreferredQualityUrl(extra.file, extra.quality);
-                if (!resolvedUrl) return null;
+                if (!resolvedUrl) continue;
+                extra.file = resolvedUrl;
 
                 var tmdbEp = tmdbMap && tmdbMap[ep.episode];
                 var epTitle = tmdbEp && tmdbEp.name
@@ -2550,43 +2729,176 @@
 
                 var item = {
                     title: epTitle,
-                    url: resolvedUrl,
+                    url: extra.file,
                     quality: extra.quality,
                     timeline: timeline,
                     season: ep.season,
                     episode: ep.episode,
                     voice_name: voiceObj.name || '',
-                    callback: function () {
-                        markEpisodeWatched(movie, ep.season, ep.episode, voiceObj.name);
-                        if (onAfterMark) onAfterMark(ep);
-                    }
+                    callback: (function (episodeRef) {
+                        return function () {
+                            markEpisodeWatched(movie, episodeRef.season, episodeRef.episode, voiceObj.name);
+                            if (onAfterMark) onAfterMark(episodeRef);
+                        };
+                    })(ep)
                 };
                 if (thumb) item.thumbnail = thumb;
-                return item;
-            };
 
-            for (var i = 0; i < voiceObj.episodes.length; i++) {
-                var built = makePlayItem(voiceObj.episodes[i]);
-                if (!built) continue;
-                if (i === epIndex) firstIdx = playlist.length;
-                playlist.push(built);
+                if (i === epIndex) firstIdx = rawEntries.length;
+                rawEntries.push({ ep: ep, extra: extra, item: item });
             }
 
-            var firstItem = firstIdx >= 0 ? playlist[firstIdx] : null;
-            if (!firstItem || !firstItem.url) {
+            if (firstIdx < 0 || !rawEntries[firstIdx] || !rawEntries[firstIdx].item.url) {
                 Lampa.Noty.show(t('tv_filmix_nolink'));
                 return;
             }
 
-            if (movie && movie.id) Lampa.Favorite.add('history', movie, 100);
-            markEpisodeWatched(movie, voiceObj.episodes[epIndex].season, voiceObj.episodes[epIndex].episode, voiceObj.name);
-            if (onAfterMark) onAfterMark(voiceObj.episodes[epIndex]);
+            function applyResolvedToEntry(entry, resolvedExtra) {
+                if (!resolvedExtra || !resolvedExtra.file) return;
+                entry.extra = resolvedExtra;
+                entry.item.url = resolvedExtra.file;
+                entry.item.quality = resolvedExtra.quality;
+            }
 
-            var first = clonePlayItem(firstItem);
-            first.card = movie;
-            if (playlist.length > 1) first.playlist = playlist.slice();
-            Lampa.Player.play(first);
-            Lampa.Player.playlist(playlist);
+            function extractSelectedQ(entry) {
+                var m = String(entry.item.url || '').match(/_(\d+)\.mp4/i);
+                return m ? (parseInt(m[1], 10) || 0) : (entry.extra.selectedQuality || 0);
+            }
+
+            function finalizeLaunch(fallbackNotice) {
+                if (fallbackNotice && fallbackNotice.requested && fallbackNotice.actual && fallbackNotice.requested !== fallbackNotice.actual) {
+                    Lampa.Noty.show(
+                        formatFilterQualityLabel(fallbackNotice.requested) + ' ' +
+                        t('tv_filmix_quality_fallback') + ' ' +
+                        formatFilterQualityLabel(fallbackNotice.actual)
+                    );
+                }
+
+                var playlist = [];
+                for (var pi = 0; pi < rawEntries.length; pi++) {
+                    playlist.push(rawEntries[pi].item);
+                }
+
+                if (movie && movie.id) Lampa.Favorite.add('history', movie, 100);
+                markEpisodeWatched(movie, voiceObj.episodes[epIndex].season, voiceObj.episodes[epIndex].episode, voiceObj.name);
+                if (onAfterMark) onAfterMark(voiceObj.episodes[epIndex]);
+
+                var first = clonePlayItem(playlist[firstIdx]);
+                first.card = movie;
+                if (playlist.length > 1) first.playlist = playlist.slice();
+                if (forcePlayer && Lampa.Player && typeof Lampa.Player.runas === 'function') {
+                    Lampa.Player.runas(forcePlayer);
+                }
+                Lampa.Player.play(first);
+                Lampa.Player.playlist(playlist);
+
+                // Для встроенного плеера в фоне заранее проверяем остальные 4K/1440p серии плейлиста,
+                // чтобы при автопереключении на следующую серию не было 404
+                if (!isExternal && rawEntries.length > 1) {
+                    var bgQueue = [];
+                    for (var bi = 0; bi < rawEntries.length; bi++) {
+                        if (bi === firstIdx) continue;
+                        var bEntry = rawEntries[bi];
+                        if (extractSelectedQ(bEntry) >= 1440 && urlProbeCache[bEntry.item.url] !== true) {
+                            bgQueue.push(bEntry);
+                        }
+                    }
+                    if (bgQueue.length) {
+                        var bgCursor = 0;
+                        var bgActive = 0;
+                        var bgPump = function () {
+                            while (bgCursor < bgQueue.length && bgActive < 3) {
+                                (function (entry) {
+                                    bgActive++;
+                                    resolveWorkingQualityExtra(entry.extra, forcedQuality, function (resExtra) {
+                                        bgActive--;
+                                        applyResolvedToEntry(entry, resExtra);
+                                        bgPump();
+                                    });
+                                })(bgQueue[bgCursor++]);
+                            }
+                        };
+                        bgPump();
+                    }
+                }
+            }
+
+            var targetEntry = rawEntries[firstIdx];
+            var indicesToProbe = [];
+            if (urlProbeCache[targetEntry.item.url] !== true) {
+                indicesToProbe.push(firstIdx);
+            }
+            if (isExternal && rawEntries.length > 1) {
+                for (var ei = 0; ei < rawEntries.length; ei++) {
+                    if (ei === firstIdx) continue;
+                    var eEntry = rawEntries[ei];
+                    if (extractSelectedQ(eEntry) >= 1440 && urlProbeCache[eEntry.item.url] !== true) {
+                        indicesToProbe.push(ei);
+                    }
+                }
+            }
+
+            if (!indicesToProbe.length) {
+                finalizeLaunch(null);
+                return;
+            }
+
+            var cancelled = false;
+            var activeXhrs = [];
+            var loadingShown = false;
+            var loadingTimer = setTimeout(function () {
+                if (cancelled) return;
+                loadingShown = true;
+                if (Lampa.Loading && typeof Lampa.Loading.start === 'function') {
+                    Lampa.Loading.start(function () {
+                        cancelled = true;
+                        for (var xi = 0; xi < activeXhrs.length; xi++) {
+                            try { activeXhrs[xi].abort(); } catch (e) {}
+                        }
+                        activeXhrs = [];
+                        Lampa.Loading.stop();
+                    });
+                }
+            }, 220);
+
+            var pending = indicesToProbe.length;
+            var cursor = 0;
+            var activeCount = 0;
+            var MAX_CONCURRENT = 4;
+            var targetFallback = null;
+
+            var doneOne = function () {
+                pending--;
+                if (cancelled) return;
+                if (pending <= 0) {
+                    clearTimeout(loadingTimer);
+                    if (loadingShown && Lampa.Loading && typeof Lampa.Loading.stop === 'function') {
+                        Lampa.Loading.stop();
+                    }
+                    finalizeLaunch(targetFallback);
+                } else {
+                    pump();
+                }
+            };
+
+            var pump = function () {
+                if (cancelled) return;
+                while (!cancelled && cursor < indicesToProbe.length && activeCount < MAX_CONCURRENT) {
+                    (function (entryIdx) {
+                        activeCount++;
+                        var entry = rawEntries[entryIdx];
+                        resolveWorkingQualityExtra(entry.extra, forcedQuality, function (resExtra, fb) {
+                            activeCount--;
+                            if (cancelled) return;
+                            applyResolvedToEntry(entry, resExtra);
+                            if (entryIdx === firstIdx && fb) targetFallback = fb;
+                            doneOne();
+                        }, activeXhrs);
+                    })(indicesToProbe[cursor++]);
+                }
+            };
+
+            pump();
         }
 
         function openFilmixPage(movie) {
@@ -3232,18 +3544,28 @@
                             Lampa.Noty.show(t('tv_filmix_nolink'));
                             return;
                         }
-                        if (object.movie.id) Lampa.Favorite.add('history', object.movie, 100);
-                        saveChoice(object.movie.id, { filmix_id: parsedPost.id, movie_voice_name: mv.translation, quality: choice.quality });
+                        resolveWorkingQualityExtra(extra, forcedQ, function (resolvedExtra, fb) {
+                            if (fb && fb.requested && fb.actual && fb.requested !== fb.actual) {
+                                Lampa.Noty.show(
+                                    formatFilterQualityLabel(fb.requested) + ' ' +
+                                    t('tv_filmix_quality_fallback') + ' ' +
+                                    formatFilterQualityLabel(fb.actual)
+                                );
+                            }
+                            var finalExtra = resolvedExtra || extra;
+                            if (object.movie.id) Lampa.Favorite.add('history', object.movie, 100);
+                            saveChoice(object.movie.id, { filmix_id: parsedPost.id, movie_voice_name: mv.translation, quality: choice.quality });
 
-                        var playObj = {
-                            title: (object.movie.title || object.movie.name || '') + ' (' + mv.translation + ')',
-                            url: extra.file,
-                            quality: extra.quality,
-                            timeline: timeline,
-                            card: object.movie
-                        };
-                        Lampa.Player.play(playObj);
-                        Lampa.Player.playlist([playObj]);
+                            var playObj = {
+                                title: (object.movie.title || object.movie.name || '') + ' (' + mv.translation + ')',
+                                url: finalExtra.file,
+                                quality: finalExtra.quality,
+                                timeline: timeline,
+                                card: object.movie
+                            };
+                            Lampa.Player.play(playObj);
+                            Lampa.Player.playlist([playObj]);
+                        });
                     }
 
                     html.on('hover:enter', function () {
@@ -3628,6 +3950,7 @@
         function resetCache() {
             postCache = {};
             searchCache = {};
+            urlProbeCache = {};
             state.profileChecked = false;
         }
 
@@ -6034,10 +6357,10 @@
                     if (parsedPost.provider === 'bwa') {
                         BwaFallback.playEpisode(movie, parsedPost, voiceObj, idx, tmdbMap, afterPlay, forcePlayer ? { forcePlayer: forcePlayer } : null);
                     } else {
-                        if (forcePlayer && Lampa.Player && typeof Lampa.Player.runas === 'function') {
-                            Lampa.Player.runas(forcePlayer);
-                        }
-                        Filmix.playEpisode(movie, voiceObj, idx, tmdbMap, afterPlay, overrideQuality ? { quality: overrideQuality } : null);
+                        var fxOpts = {};
+                        if (forcePlayer) fxOpts.forcePlayer = forcePlayer;
+                        if (overrideQuality) fxOpts.quality = overrideQuality;
+                        Filmix.playEpisode(movie, voiceObj, idx, tmdbMap, afterPlay, (forcePlayer || overrideQuality) ? fxOpts : null);
                     }
                 }
 
