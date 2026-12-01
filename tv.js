@@ -1599,10 +1599,31 @@
         var postCache = {};
         var searchCache = {};
         var urlProbeCache = {};
+        var discoveredOriginMap = {};
+        var recentHighQOrigins = ['https://nl105.cdnsqu.com'];
         var state = {
             maxQuality: 720,
             profileChecked: false
         };
+
+        function extractUrlOrigin(url) {
+            var m = String(url || '').match(/^(https?:\/\/[^\/]+)/i);
+            return m ? m[1] : '';
+        }
+
+        function swapUrlOrigin(url, newOrigin) {
+            if (!url || !newOrigin) return url || '';
+            return String(url).replace(/^https?:\/\/[^\/]+/i, newOrigin);
+        }
+
+        function rememberHighQOrigin(origin) {
+            if (!origin) return;
+            var idx = recentHighQOrigins.indexOf(origin);
+            if (idx === 0) return;
+            if (idx > 0) recentHighQOrigins.splice(idx, 1);
+            recentHighQOrigins.unshift(origin);
+            if (recentHighQOrigins.length > 4) recentHighQOrigins.length = 4;
+        }
 
         function getUid() {
             var uid = Lampa.Storage.value('tv_filmix_uid', '');
@@ -2068,7 +2089,7 @@
             return xhr;
         }
 
-        function resolveWorkingQualityExtra(extra, forcedQuality, onDone, activeXhrs) {
+        function resolveWorkingQualityExtra(extra, forcedQuality, onDone, activeXhrs, probeOpts) {
             if (!extra || !extra.file || !extra.allQualities || typeof extra.allQualities !== 'object') {
                 onDone(extra, null);
                 return;
@@ -2083,7 +2104,7 @@
             }
             allNums.sort(function (a, b) { return b - a; });
 
-            if (allNums.length <= 1) {
+            if (!allNums.length) {
                 onDone(extra, null);
                 return;
             }
@@ -2098,27 +2119,71 @@
             }
 
             var order = allNums.slice(startIdx);
-            if (order.length <= 1) {
+            var requestedQ = order[0];
+            var altOrigins = (probeOpts && Array.isArray(probeOpts.altOrigins)) ? probeOpts.altOrigins : [];
+            var originPrefix = (probeOpts && probeOpts.originCacheKeyPrefix) ? probeOpts.originCacheKeyPrefix : '';
+
+            // Собираем список кандидатов: сначала все CDN-хосты для requestedQ (т.к. Filmix хранит 4K/1440p на другом CDN-узле, напр. nl105.cdnsqu.com),
+            // и только если requestedQ нет ни на одном CDN-узле — спускаемся на качество ниже
+            var attempts = [];
+            var seenUrls = {};
+            function pushAttempt(q, url, origin) {
+                if (!url || seenUrls[url]) return;
+                seenUrls[url] = true;
+                attempts.push({ q: q, url: url, origin: origin });
+            }
+
+            for (var oi = 0; oi < order.length; oi++) {
+                var q = order[oi];
+                var baseUrl = allMap[q + 'p'];
+                if (!baseUrl) continue;
+                var ownOrigin = extractUrlOrigin(baseUrl);
+                var originCandidates = [];
+
+                var cachedOrigin = originPrefix ? discoveredOriginMap[originPrefix + ':' + q] : '';
+                if (cachedOrigin && originCandidates.indexOf(cachedOrigin) === -1) originCandidates.push(cachedOrigin);
+                if (ownOrigin && originCandidates.indexOf(ownOrigin) === -1) originCandidates.push(ownOrigin);
+
+                if (q >= 1440) {
+                    for (var ai = 0; ai < altOrigins.length && originCandidates.length < 5; ai++) {
+                        if (altOrigins[ai] && originCandidates.indexOf(altOrigins[ai]) === -1) {
+                            originCandidates.push(altOrigins[ai]);
+                        }
+                    }
+                    for (var ri = 0; ri < recentHighQOrigins.length && originCandidates.length < 5; ri++) {
+                        if (recentHighQOrigins[ri] && originCandidates.indexOf(recentHighQOrigins[ri]) === -1) {
+                            originCandidates.push(recentHighQOrigins[ri]);
+                        }
+                    }
+                }
+
+                for (var ci = 0; ci < originCandidates.length; ci++) {
+                    var candOrigin = originCandidates[ci];
+                    var candUrl = (candOrigin && candOrigin !== ownOrigin) ? swapUrlOrigin(baseUrl, candOrigin) : baseUrl;
+                    pushAttempt(q, candUrl, candOrigin);
+                }
+            }
+
+            if (attempts.length <= 1) {
                 onDone(extra, null);
                 return;
             }
 
-            var requestedQ = order[0];
             var failedUrls = [];
-            var failedQuals = {};
+            var deadQuals = {};
             var cursor = 0;
 
-            function buildFilteredResult(workingQ, workingUrl) {
+            function buildResolvedResult(workingQ, workingUrl) {
                 var filteredAll = {};
                 for (var fi = 0; fi < allNums.length; fi++) {
                     var fq = allNums[fi];
-                    if (failedQuals[fq]) continue;
-                    var fUrl = allMap[fq + 'p'];
+                    if (deadQuals[fq]) continue;
+                    var fUrl = (fq === workingQ) ? workingUrl : allMap[fq + 'p'];
                     if (fUrl && urlProbeCache[fUrl] !== false) {
                         filteredAll[fq + 'p'] = fUrl;
                     }
                 }
-                if (!filteredAll[workingQ + 'p']) filteredAll[workingQ + 'p'] = workingUrl;
+                filteredAll[workingQ + 'p'] = workingUrl;
 
                 var forced = parseInt(forcedQuality, 10) || 0;
                 var playerQualMap;
@@ -2138,17 +2203,15 @@
             }
 
             function step() {
-                if (cursor >= order.length) {
-                    // Ни одно качество не ответило 200/206 (например, CDN без CORS-заголовков) —
-                    // не кэшируем как битые и запускаем исходную ссылку без даунгрейда
+                if (cursor >= attempts.length) {
+                    // Ни один URL не ответил 200/206 — не кэшируем как битые и возвращаем исходный extra
                     onDone(extra, null);
                     return;
                 }
 
-                var q = order[cursor++];
-                var candidateUrl = allMap[q + 'p'];
+                var att = attempts[cursor++];
                 var reqRef = null;
-                reqRef = probeFilmixUrl(candidateUrl, function (status) {
+                reqRef = probeFilmixUrl(att.url, function (status) {
                     if (activeXhrs && reqRef) {
                         var pos = activeXhrs.indexOf(reqRef);
                         if (pos !== -1) activeXhrs.splice(pos, 1);
@@ -2156,28 +2219,38 @@
                     if (status === 'aborted') return;
 
                     if (status === 'ok') {
-                        urlProbeCache[candidateUrl] = true;
+                        urlProbeCache[att.url] = true;
                         for (var di = 0; di < failedUrls.length; di++) {
                             urlProbeCache[failedUrls[di]] = false;
                         }
-                        if (q === requestedQ && !failedUrls.length) {
+                        if (originPrefix && att.origin) {
+                            discoveredOriginMap[originPrefix + ':' + att.q] = att.origin;
+                        }
+                        if (att.q >= 1440 && att.origin) {
+                            rememberHighQOrigin(att.origin);
+                        }
+                        var ownOriginMatch = (att.q === requestedQ && att.url === extra.file && !failedUrls.length);
+                        if (ownOriginMatch) {
                             onDone(extra, null);
                         } else {
-                            onDone(buildFilteredResult(q, candidateUrl), { requested: requestedQ, actual: q });
+                            var notice = (att.q !== requestedQ) ? { requested: requestedQ, actual: att.q } : null;
+                            onDone(buildResolvedResult(att.q, att.url), notice);
                         }
                         return;
                     }
 
                     if (status === 'unknown') {
-                        // Таймаут / 405 / нет XHR — не гадаем
                         if (cursor === 1) onDone(extra, null);
                         else step();
                         return;
                     }
 
-                    // 'dead' (404/410) или 'fail' (nginx 404 без ACAO) — пробуем следующее качество ниже
-                    failedUrls.push(candidateUrl);
-                    failedQuals[q] = true;
+                    // 'dead' (404/410) или 'fail' (nginx 404 без ACAO)
+                    failedUrls.push(att.url);
+                    var hasMoreForSameQ = (cursor < attempts.length && attempts[cursor].q === att.q);
+                    if (!hasMoreForSameQ) {
+                        deadQuals[att.q] = true;
+                    }
                     step();
                 });
 
@@ -2332,6 +2405,48 @@
             }
 
             if (!parsed.seasons.length && !parsed.movies.length) return null;
+
+            // Собираем все CDN-хосты внутри поста (для подбора 4K/1440p, когда Filmix держит их на другом узле)
+            var allPostOrigins = [];
+            var voiceOriginsMap = {};
+            function addUniqueOrigin(list, orig) {
+                if (orig && list.indexOf(orig) === -1) list.push(orig);
+            }
+            for (var psi = 0; psi < parsed.seasons.length; psi++) {
+                var pSeason = parsed.seasons[psi];
+                for (var pvi = 0; pvi < pSeason.voices.length; pvi++) {
+                    var pVoice = pSeason.voices[pvi];
+                    var vKey = String(pVoice.name || '').toLowerCase();
+                    if (!voiceOriginsMap[vKey]) voiceOriginsMap[vKey] = [];
+                    for (var pei = 0; pei < pVoice.episodes.length; pei++) {
+                        var epOrig = extractUrlOrigin(pVoice.episodes[pei].file);
+                        addUniqueOrigin(allPostOrigins, epOrig);
+                        addUniqueOrigin(voiceOriginsMap[vKey], epOrig);
+                    }
+                }
+            }
+            for (var pmi = 0; pmi < parsed.movies.length; pmi++) {
+                addUniqueOrigin(allPostOrigins, extractUrlOrigin(parsed.movies[pmi].file));
+            }
+            parsed.cdnOrigins = allPostOrigins;
+            for (var asi = 0; asi < parsed.seasons.length; asi++) {
+                var aSeason = parsed.seasons[asi];
+                for (var avi = 0; avi < aSeason.voices.length; avi++) {
+                    var aVoice = aSeason.voices[avi];
+                    var avKey = String(aVoice.name || '').toLowerCase();
+                    var prioritized = (voiceOriginsMap[avKey] || []).slice();
+                    for (var aoi = 0; aoi < allPostOrigins.length; aoi++) {
+                        addUniqueOrigin(prioritized, allPostOrigins[aoi]);
+                    }
+                    aVoice.postId = data.id;
+                    aVoice.altOrigins = prioritized;
+                }
+            }
+            for (var ami = 0; ami < parsed.movies.length; ami++) {
+                parsed.movies[ami].postId = data.id;
+                parsed.movies[ami].altOrigins = allPostOrigins.slice();
+            }
+
             return parsed;
         }
 
@@ -2765,6 +2880,15 @@
                 return m ? (parseInt(m[1], 10) || 0) : (entry.extra.selectedQuality || 0);
             }
 
+            function getProbeOptsForEntry(entry) {
+                var pId = (voiceObj && voiceObj.postId) ? voiceObj.postId : (movie && movie.id ? movie.id : '');
+                var sNum = entry && entry.ep ? entry.ep.season : '';
+                return {
+                    altOrigins: (voiceObj && Array.isArray(voiceObj.altOrigins)) ? voiceObj.altOrigins : [],
+                    originCacheKeyPrefix: pId + ':' + (voiceObj.name || '') + ':' + sNum
+                };
+            }
+
             function finalizeLaunch(fallbackNotice) {
                 if (fallbackNotice && fallbackNotice.requested && fallbackNotice.actual && fallbackNotice.requested !== fallbackNotice.actual) {
                     Lampa.Noty.show(
@@ -2776,7 +2900,27 @@
 
                 var playlist = [];
                 for (var pi = 0; pi < rawEntries.length; pi++) {
-                    playlist.push(rawEntries[pi].item);
+                    var entry = rawEntries[pi];
+                    // Для встроенного плеера не спамим CDN параллельными HEAD-запросами (werkecdn сбрасывает их с ERR_HTTP2_PROTOCOL_ERROR).
+                    // Вместо этого непроверенные 4K/1440p серии проверяются по одной в момент переключения на них.
+                    if (!isExternal && pi !== firstIdx && extractSelectedQ(entry) >= 1440 && urlProbeCache[entry.item.url] !== true) {
+                        (function (lazyEntry) {
+                            lazyEntry.item.url = function (done) {
+                                resolveWorkingQualityExtra(lazyEntry.extra, forcedQuality, function (resExtra, fb) {
+                                    applyResolvedToEntry(lazyEntry, resExtra);
+                                    if (fb && fb.requested && fb.actual && fb.requested !== fb.actual) {
+                                        Lampa.Noty.show(
+                                            formatFilterQualityLabel(fb.requested) + ' ' +
+                                            t('tv_filmix_quality_fallback') + ' ' +
+                                            formatFilterQualityLabel(fb.actual)
+                                        );
+                                    }
+                                    done();
+                                }, null, getProbeOptsForEntry(lazyEntry));
+                            };
+                        })(entry);
+                    }
+                    playlist.push(entry.item);
                 }
 
                 if (movie && movie.id) Lampa.Favorite.add('history', movie, 100);
@@ -2791,36 +2935,6 @@
                 }
                 Lampa.Player.play(first);
                 Lampa.Player.playlist(playlist);
-
-                // Для встроенного плеера в фоне заранее проверяем остальные 4K/1440p серии плейлиста,
-                // чтобы при автопереключении на следующую серию не было 404
-                if (!isExternal && rawEntries.length > 1) {
-                    var bgQueue = [];
-                    for (var bi = 0; bi < rawEntries.length; bi++) {
-                        if (bi === firstIdx) continue;
-                        var bEntry = rawEntries[bi];
-                        if (extractSelectedQ(bEntry) >= 1440 && urlProbeCache[bEntry.item.url] !== true) {
-                            bgQueue.push(bEntry);
-                        }
-                    }
-                    if (bgQueue.length) {
-                        var bgCursor = 0;
-                        var bgActive = 0;
-                        var bgPump = function () {
-                            while (bgCursor < bgQueue.length && bgActive < 3) {
-                                (function (entry) {
-                                    bgActive++;
-                                    resolveWorkingQualityExtra(entry.extra, forcedQuality, function (resExtra) {
-                                        bgActive--;
-                                        applyResolvedToEntry(entry, resExtra);
-                                        bgPump();
-                                    });
-                                })(bgQueue[bgCursor++]);
-                            }
-                        };
-                        bgPump();
-                    }
-                }
             }
 
             var targetEntry = rawEntries[firstIdx];
@@ -2829,11 +2943,21 @@
                 indicesToProbe.push(firstIdx);
             }
             if (isExternal && rawEntries.length > 1) {
-                for (var ei = 0; ei < rawEntries.length; ei++) {
-                    if (ei === firstIdx) continue;
+                // Для внешнего плеера проверяем серии строго последовательно (по 1 запросу),
+                // чтобы не словить лимит HTTP/2 на CDN Filmix (ограничиваем окном до 12 серий вперёд)
+                var extAdded = 0;
+                for (var ei = firstIdx + 1; ei < rawEntries.length && extAdded < 12; ei++) {
                     var eEntry = rawEntries[ei];
                     if (extractSelectedQ(eEntry) >= 1440 && urlProbeCache[eEntry.item.url] !== true) {
                         indicesToProbe.push(ei);
+                        extAdded++;
+                    }
+                }
+                for (var eb = 0; eb < firstIdx && extAdded < 12; eb++) {
+                    var bEntry = rawEntries[eb];
+                    if (extractSelectedQ(bEntry) >= 1440 && urlProbeCache[bEntry.item.url] !== true) {
+                        indicesToProbe.push(eb);
+                        extAdded++;
                     }
                 }
             }
@@ -2861,44 +2985,34 @@
                 }
             }, 220);
 
-            var pending = indicesToProbe.length;
             var cursor = 0;
-            var activeCount = 0;
-            var MAX_CONCURRENT = 4;
             var targetFallback = null;
 
-            var doneOne = function () {
-                pending--;
+            var nextProbe = function () {
                 if (cancelled) return;
-                if (pending <= 0) {
+                if (cursor >= indicesToProbe.length) {
                     clearTimeout(loadingTimer);
                     if (loadingShown && Lampa.Loading && typeof Lampa.Loading.stop === 'function') {
                         Lampa.Loading.stop();
                     }
                     finalizeLaunch(targetFallback);
-                } else {
-                    pump();
+                    return;
                 }
+                var entryIdx = indicesToProbe[cursor++];
+                var entry = rawEntries[entryIdx];
+                resolveWorkingQualityExtra(entry.extra, forcedQuality, function (resExtra, fb) {
+                    if (cancelled) return;
+                    applyResolvedToEntry(entry, resExtra);
+                    if (entryIdx === firstIdx && fb) targetFallback = fb;
+                    if (cursor < indicesToProbe.length) {
+                        setTimeout(nextProbe, 60);
+                    } else {
+                        nextProbe();
+                    }
+                }, activeXhrs, getProbeOptsForEntry(entry));
             };
 
-            var pump = function () {
-                if (cancelled) return;
-                while (!cancelled && cursor < indicesToProbe.length && activeCount < MAX_CONCURRENT) {
-                    (function (entryIdx) {
-                        activeCount++;
-                        var entry = rawEntries[entryIdx];
-                        resolveWorkingQualityExtra(entry.extra, forcedQuality, function (resExtra, fb) {
-                            activeCount--;
-                            if (cancelled) return;
-                            applyResolvedToEntry(entry, resExtra);
-                            if (entryIdx === firstIdx && fb) targetFallback = fb;
-                            doneOne();
-                        }, activeXhrs);
-                    })(indicesToProbe[cursor++]);
-                }
-            };
-
-            pump();
+            nextProbe();
         }
 
         function openFilmixPage(movie) {
@@ -3565,6 +3679,9 @@
                             };
                             Lampa.Player.play(playObj);
                             Lampa.Player.playlist([playObj]);
+                        }, null, {
+                            altOrigins: Array.isArray(mv.altOrigins) ? mv.altOrigins : (parsedPost && parsedPost.cdnOrigins ? parsedPost.cdnOrigins : []),
+                            originCacheKeyPrefix: (parsedPost ? parsedPost.id : '') + ':' + (mv.translation || '') + ':m'
                         });
                     }
 
@@ -3951,6 +4068,7 @@
             postCache = {};
             searchCache = {};
             urlProbeCache = {};
+            discoveredOriginMap = {};
             state.profileChecked = false;
         }
 
