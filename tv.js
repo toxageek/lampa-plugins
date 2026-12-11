@@ -12795,6 +12795,10 @@
             if (!$els || !$els.length) return;
             $els.removeClass('tv-home--size-small tv-home--size-default tv-home--size-large tv-home--size-xlarge')
                 .addClass('tv-home--size-' + size);
+            $els.each(function () {
+                var fn = $(this).data('tv_shiki_reflow');
+                if (typeof fn === 'function') fn(true);
+            });
         }
 
         function isBlockEnabled(blockId) {
@@ -13834,8 +13838,13 @@
             var shikiPager = null;
             var shikiPage = 0;
             var shikiEnded = false;
-            var shikiPerRow = 6;
+            var shikiCols = 6;
             var shikiFilterBtn = null;
+            var $shikiGrid = null;
+            var shikiItems = [];
+            var shikiElements = [];
+            var shikiActiveIdx = 0;
+            var shikiResizeTimer = null;
 
             var rows = [];
             var seenBlockIds = {};
@@ -13921,18 +13930,53 @@
                 shikiFilterBtn = null;
             }
 
-            function computeShikimoriPerRow() {
-                var baseFont = parseFloat($('body').css('font-size')) || 16;
-                var size = HomeSections.getCardSize();
-                var cardEm = size === 'small' ? 8.4 : (size === 'large' ? 12.4 : (size === 'xlarge' ? 14.4 : 10.4));
+            function computeShikimoriCols() {
+                var wrapEl = $rowsWrap[0];
+                var cs = (wrapEl && window.getComputedStyle) ? window.getComputedStyle(wrapEl) : null;
+                var fontPx = (cs && parseFloat(cs.fontSize)) || parseFloat($('body').css('font-size')) || 16;
                 var isMobile = window.innerWidth <= 767;
-                var padEm = isMobile ? 2.4 : 7.2;
-                if (isMobile) cardEm = 8.6;
-                var totalW = ($root[0] && $root[0].clientWidth) || window.innerWidth || 1280;
-                var innerEm = Math.max(20, (totalW / baseFont) - padEm);
-                var gapEm = 1.15;
-                var count = Math.floor((innerEm + gapEm) / (cardEm + gapEm));
-                return Math.max(2, Math.min(12, count));
+                var padL = (cs && parseFloat(cs.paddingLeft)) || 0;
+                var padR = (cs && parseFloat(cs.paddingRight)) || 0;
+                var availPx = (wrapEl && wrapEl.clientWidth > 0)
+                    ? Math.max(0, wrapEl.clientWidth - padL - padR)
+                    : Math.max(320, (window.innerWidth || 1280) - fontPx * (isMobile ? 2.4 : 7.2));
+                var size = HomeSections.getCardSize();
+                var targetEm = isMobile ? 8.6 : (size === 'small' ? 8.4 : (size === 'large' ? 12.4 : (size === 'xlarge' ? 14.4 : 10.4)));
+                var gapPx = 1.15 * fontPx;
+                var targetPx = targetEm * fontPx;
+                var cols = Math.ceil((availPx + gapPx) / (targetPx + gapPx));
+                return Math.max(2, cols);
+            }
+
+            function getShikiCellWidthPct(cols) {
+                var c = Math.max(2, cols || 6);
+                return (Math.floor(1000000 / c) / 10000) + '%';
+            }
+
+            function syncShikimoriGridLayout(realign) {
+                if (!isShikimoriMode || destroyed) return;
+                var nextCols = computeShikimoriCols();
+                var changed = nextCols !== shikiCols;
+                shikiCols = nextCols;
+                if ($shikiGrid && $shikiGrid.length) {
+                    var pct = getShikiCellWidthPct(shikiCols);
+                    var cells = $shikiGrid[0].children;
+                    for (var i = 0; i < cells.length; i++) {
+                        cells[i].style.width = pct;
+                    }
+                }
+                if (realign && changed && shikiElements.length && !paused) {
+                    updateShikimoriScrollAndHero();
+                }
+            }
+
+            function onShikiWindowResize() {
+                if (!isShikimoriMode || destroyed) return;
+                if (shikiResizeTimer) clearTimeout(shikiResizeTimer);
+                shikiResizeTimer = setTimeout(function () {
+                    shikiResizeTimer = null;
+                    syncShikimoriGridLayout(true);
+                }, 120);
             }
 
             function shikiKindLabel(kind) {
@@ -14042,6 +14086,13 @@
                 return rowObj.type === 'poster';
             }
 
+            function isActiveHeroView() {
+                if (isShikimoriMode) {
+                    return isExtended || Math.floor(shikiActiveIdx / Math.max(1, shikiCols)) === 0;
+                }
+                return isHeroRow(rows[activeRow]);
+            }
+
             function startCarousel(slides) {
                 stopCarousel();
                 carouselSlides = Array.isArray(slides) ? slides : [];
@@ -14050,12 +14101,12 @@
 
                 setHeroBackgroundSmooth(carouselSlides[0], !activeBgUrl);
 
-                if (!HomeSections.isHeroCarouselEnabled() || carouselSlides.length <= 1 || !isHeroRow(rows[activeRow]) || paused || destroyed) {
+                if (!HomeSections.isHeroCarouselEnabled() || carouselSlides.length <= 1 || !isActiveHeroView() || paused || destroyed) {
                     return;
                 }
 
                 carouselTimer = setInterval(function () {
-                    if (destroyed || paused || !isHeroRow(rows[activeRow]) || carouselSlides.length <= 1) {
+                    if (destroyed || paused || !isActiveHeroView() || carouselSlides.length <= 1) {
                         stopCarousel();
                         return;
                     }
@@ -14297,7 +14348,7 @@
             }
 
             function updateLowerRowBackground(card, extraItem) {
-                if (destroyed || paused || isHeroRow(rows[activeRow]) || !card) return;
+                if (destroyed || paused || isActiveHeroView() || !card) return;
 
                 if (lowerBgTimer) {
                     clearTimeout(lowerBgTimer);
@@ -14330,7 +14381,7 @@
                 currentHeroCardId = null;
                 lowerBgTimer = setTimeout(function () {
                     lowerBgTimer = null;
-                    if (destroyed || paused || isHeroRow(rows[activeRow])) return;
+                    if (destroyed || paused || isActiveHeroView()) return;
                     var rawPath = card.backdrop_path ||
                         (extraItem && (extraItem.still_path || extraItem.screen)) ||
                         card.screen ||
@@ -14636,6 +14687,58 @@
                 });
             }
 
+            function removeShikimoriCard(cardEl) {
+                var idx = shikiElements.indexOf(cardEl);
+                if (idx < 0) return;
+                shikiElements.splice(idx, 1);
+                shikiItems.splice(idx, 1);
+                $(cardEl).closest('.tv-shiki-grid__cell').remove();
+                if (!shikiElements.length) {
+                    shikiActiveIdx = 0;
+                    $rowsWrap.append('<div class="tv-home__empty">' + escapeHtml(Lampa.Lang.translate('empty_title') || 'Порожньо') + '</div>');
+                    Lampa.Controller.collectionSet($root);
+                    return;
+                }
+                var nextIdx = Math.min(idx, shikiElements.length - 1);
+                focusShikimoriCard(nextIdx);
+            }
+
+            function bindShikimoriCardEvents($card, card) {
+                var dom = $card[0];
+                $card.on('hover:focus', function () {
+                    var cIdx = shikiElements.indexOf(dom);
+                    if (cIdx >= 0) shikiActiveIdx = cIdx;
+                    if (card && card.shikimori) {
+                        refreshShikimoriHomeCard($card, card);
+                    }
+                    updateShikimoriScrollAndHero();
+                    var cols = Math.max(1, shikiCols);
+                    var rowIdx = Math.floor(shikiActiveIdx / cols);
+                    var totalRows = Math.ceil(shikiElements.length / cols);
+                    if (rowIdx >= totalRows - 2) {
+                        maybeLoadNextBatch();
+                    }
+                });
+
+                $card.on('hover:enter', function () {
+                    if (card && card.shikimori) ShikimoriCatalog.openCard(card);
+                    else if (card) openMovieCard(card);
+                });
+
+                function handleShikiLong() {
+                    if (!card) return;
+                    ShikimoriCatalog.showMenu(card, function () {
+                        removeShikimoriCard(dom);
+                    });
+                }
+
+                $card.on('hover:long', handleShikiLong);
+                $card.on('contextmenu', function (ev) {
+                    if (ev && ev.preventDefault) ev.preventDefault();
+                    handleShikiLong();
+                });
+            }
+
             function createPosterCard(card, rowObj, cardIdx) {
                 var isShiki = !!(card && card.shikimori);
                 var innerCard = (card && card.card && !card.poster_path && !card.poster) ? card.card : card;
@@ -14703,11 +14806,15 @@
                 $card.find('.tv-home-card__title').text(title);
                 if (metaText) $card.find('.tv-home-card__meta').text(metaText);
 
-                bindCardEvents($card, rowObj, card, cardIdx, null, function () {
-                    if (isShiki) ShikimoriCatalog.openCard(card);
-                    else if (card && card.params && card.params.emit && typeof card.params.emit.onlyEnter === 'function') card.params.emit.onlyEnter();
-                    else openMovieCard(card);
-                });
+                if (isShikimoriMode && !rowObj) {
+                    bindShikimoriCardEvents($card, card);
+                } else {
+                    bindCardEvents($card, rowObj, card, cardIdx, null, function () {
+                        if (isShiki) ShikimoriCatalog.openCard(card);
+                        else if (card && card.params && card.params.emit && typeof card.params.emit.onlyEnter === 'function') card.params.emit.onlyEnter();
+                        else openMovieCard(card);
+                    });
+                }
 
                 return $card;
             }
@@ -15117,68 +15224,136 @@
                 return specs;
             }
 
-            function appendShikimoriCards(cards) {
-                if (!Array.isArray(cards) || !cards.length) return;
-                var offset = 0;
+            function updateShikimoriScrollAndHero() {
+                if (!isShikimoriMode || !shikiElements.length || destroyed) return;
+                if (shikiActiveIdx < 0) shikiActiveIdx = 0;
+                if (shikiActiveIdx >= shikiElements.length) shikiActiveIdx = shikiElements.length - 1;
 
-                // Доповнюємо останній неповний ряд перед створенням нових рядів
-                if (rows.length) {
-                    var lastRow = rows[rows.length - 1];
-                    if (lastRow && lastRow.elements.length < shikiPerRow) {
-                        var need = shikiPerRow - lastRow.elements.length;
-                        var fill = Math.min(need, cards.length);
-                        for (var f = 0; f < fill; f++) {
-                            var cCard = cards[f];
-                            var cIdx = lastRow.elements.length;
-                            var $cEl = createPosterCard(cCard, lastRow, cIdx);
-                            lastRow.items.push(cCard);
-                            lastRow.$track.append($cEl);
-                            lastRow.elements.push($cEl[0]);
+                var cols = Math.max(1, shikiCols);
+                var rowIdx = Math.floor(shikiActiveIdx / cols);
+                var colIdx = shikiActiveIdx % cols;
+                var showHero = isExtended || rowIdx === 0;
+                var cardEl = shikiElements[shikiActiveIdx];
+                var cellEl = cardEl && cardEl.parentNode;
+                var curCard = shikiItems[shikiActiveIdx];
+
+                if (isExtended) {
+                    $root.toggleClass('tv-home--hero-hidden', false);
+                    syncScrolledBackgroundClasses(true);
+                    if (lowerBgTimer) {
+                        clearTimeout(lowerBgTimer);
+                        lowerBgTimer = null;
+                    }
+                    var extY = (cellEl && typeof cellEl.offsetTop === 'number') ? Math.max(0, cellEl.offsetTop) : 0;
+                    $scroll.css({
+                        '-webkit-transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)',
+                        'transform': 'translate3d(0, ' + (-Math.round(extY)) + 'px, 0)'
+                    });
+                    if (!carouselTimer && carouselSlides.length > 1 && HomeSections.isHeroCarouselEnabled() && !paused && !destroyed) {
+                        startCarousel(carouselSlides);
+                    }
+                } else {
+                    syncScrolledBackgroundClasses(showHero);
+                    if (showHero) {
+                        if (lowerBgTimer) {
+                            clearTimeout(lowerBgTimer);
+                            lowerBgTimer = null;
                         }
-                        offset = fill;
+                        $scroll.css({
+                            '-webkit-transform': 'translate3d(0, 0, 0)',
+                            'transform': 'translate3d(0, 0, 0)'
+                        });
+                        if (!carouselTimer && carouselSlides.length > 1 && HomeSections.isHeroCarouselEnabled() && !paused && !destroyed) {
+                            startCarousel(carouselSlides);
+                        }
+                    } else {
+                        stopCarousel();
+                        if (cellEl) {
+                            var baseFont = parseFloat($('body').css('font-size')) || 16;
+                            var headOffset = Math.round(baseFont * 5.2);
+                            var viewportH = ($root[0] && $root[0].clientHeight) || window.innerHeight || 720;
+                            var rowTop = ($rowsWrap[0] ? $rowsWrap[0].offsetTop : 0) + cellEl.offsetTop;
+                            var rowH = cellEl.offsetHeight || Math.round(baseFont * 18);
+                            var desiredTop = Math.round((viewportH - rowH) * 0.34);
+                            var maxTop = Math.max(headOffset, Math.round(viewportH * 0.28));
+                            if (desiredTop > maxTop) desiredTop = maxTop;
+                            if (desiredTop < headOffset) desiredTop = headOffset;
+                            var bottomMargin = Math.round(baseFont * 1.2);
+                            if (desiredTop + rowH + bottomMargin > viewportH) {
+                                desiredTop = Math.max(headOffset, viewportH - rowH - bottomMargin);
+                            }
+                            var targetY = Math.max(0, rowTop - desiredTop);
+                            $scroll.css({
+                                '-webkit-transform': 'translate3d(0, ' + (-Math.round(targetY)) + 'px, 0)',
+                                'transform': 'translate3d(0, ' + (-Math.round(targetY)) + 'px, 0)'
+                            });
+                        }
                     }
                 }
 
-                while (offset < cards.length) {
-                    var slice = cards.slice(offset, offset + shikiPerRow);
-                    offset += slice.length;
-                    var rowIdx = rows.length;
-                    var rowObj = buildRowObject({
-                        id: 'shiki_row_' + rowIdx,
-                        type: 'poster',
-                        title: '',
-                        subtitle: '',
-                        items: slice,
-                        hideHead: true,
-                        onMore: null
-                    }, rowIdx === 0);
-                    if (rowObj.elements.length) {
-                        rows.push(rowObj);
-                        $rowsWrap.append(rowObj.$el);
+                if (curCard) {
+                    if (showHero) {
+                        updateHeroForCard(curCard, rowIdx === 0 ? colIdx : -1);
+                    } else {
+                        updateLowerRowBackground(curCard, null);
                     }
                 }
             }
 
+            function focusShikimoriCard(idx) {
+                if (!shikiElements.length || destroyed) return;
+                if (idx < 0) idx = 0;
+                if (idx >= shikiElements.length) idx = shikiElements.length - 1;
+                shikiActiveIdx = idx;
+                var targetEl = shikiElements[idx];
+
+                Lampa.Controller.collectionSet($shikiGrid);
+                Lampa.Controller.collectionFocus(targetEl, $shikiGrid);
+
+                updateShikimoriScrollAndHero();
+
+                var cols = Math.max(1, shikiCols);
+                var rowIdx = Math.floor(shikiActiveIdx / cols);
+                var totalRows = Math.ceil(shikiElements.length / cols);
+                if (rowIdx >= totalRows - 2) {
+                    maybeLoadNextBatch();
+                }
+            }
+
+            function appendShikimoriCards(cards) {
+                if (!Array.isArray(cards) || !cards.length) return;
+                if (!$shikiGrid) {
+                    $shikiGrid = $('<div class="tv-shiki-grid"></div>');
+                    $rowsWrap.append($shikiGrid);
+                }
+                var pct = getShikiCellWidthPct(shikiCols);
+                for (var i = 0; i < cards.length; i++) {
+                    var cCard = cards[i];
+                    var $cEl = createPosterCard(cCard, null, shikiItems.length);
+                    var $cell = $('<div class="tv-shiki-grid__cell"></div>').css('width', pct);
+                    $cell.append($cEl);
+                    $shikiGrid.append($cell);
+                    shikiItems.push(cCard);
+                    shikiElements.push($cEl[0]);
+                }
+            }
+
             function refreshAllShikimoriRows() {
-                if (!isShikimoriMode || !rows.length) return;
-                for (var r = 0; r < rows.length; r++) {
-                    var rowObj = rows[r];
-                    if (!rowObj || !rowObj.items || !rowObj.elements) continue;
-                    for (var c = 0; c < rowObj.items.length; c++) {
-                        var card = rowObj.items[c];
-                        var el = rowObj.elements[c];
-                        if (!card || !el || !card.shikimori) continue;
-                        ShikimoriCatalog.syncCardLink(card);
-                        var $c = $(el);
-                        refreshShikimoriHomeCard($c, card);
-                        var pct = getCardWatchPercent(card);
-                        var $bar = $c.find('.tv-home-card__progress');
-                        if (pct > 0) {
-                            if ($bar.length) $bar.find('.tv-home-card__progress-bar').css('width', pct + '%');
-                            else $c.find('.tv-home-card__box').append('<div class="tv-home-card__progress"><div class="tv-home-card__progress-bar" style="width:' + pct + '%"></div></div>');
-                        } else if ($bar.length) {
-                            $bar.remove();
-                        }
+                if (!isShikimoriMode || !shikiElements.length) return;
+                for (var c = 0; c < shikiItems.length; c++) {
+                    var card = shikiItems[c];
+                    var el = shikiElements[c];
+                    if (!card || !el || !card.shikimori) continue;
+                    ShikimoriCatalog.syncCardLink(card);
+                    var $c = $(el);
+                    refreshShikimoriHomeCard($c, card);
+                    var pct = getCardWatchPercent(card);
+                    var $bar = $c.find('.tv-home-card__progress');
+                    if (pct > 0) {
+                        if ($bar.length) $bar.find('.tv-home-card__progress-bar').css('width', pct + '%');
+                        else $c.find('.tv-home-card__box').append('<div class="tv-home-card__progress"><div class="tv-home-card__progress-bar" style="width:' + pct + '%"></div></div>');
+                    } else if ($bar.length) {
+                        $bar.remove();
                     }
                 }
             }
@@ -15316,21 +15491,29 @@
             }
 
             function onWheelHandler(ev) {
-                if (destroyed || paused || !rows.length) return;
+                if (destroyed || paused) return;
                 if (Lampa.Select && typeof Lampa.Select.opened === 'function' && Lampa.Select.opened()) return;
                 var dy = ev.deltaY || (ev.originalEvent && ev.originalEvent.deltaY) || 0;
                 if (Math.abs(dy) < 10) return;
-                var curCol = (rows[activeRow] && rows[activeRow].activeCardIdx) || 0;
+
+                if (isShikimoriMode) {
+                    if (!shikiElements.length) return;
+                    var cols = Math.max(1, shikiCols);
+                    var curRow = Math.floor(shikiActiveIdx / cols);
+                    var totalRows = Math.ceil(shikiElements.length / cols);
+                    if (dy > 0) {
+                        if (curRow < totalRows - 1) focusShikimoriCard(Math.min(shikiElements.length - 1, shikiActiveIdx + cols));
+                    } else {
+                        if (curRow > 0) focusShikimoriCard(shikiActiveIdx - cols);
+                    }
+                    return;
+                }
+
+                if (!rows.length) return;
                 if (dy > 0) {
-                    if (activeRow < rows.length - 1) {
-                        var nextCol = isShikimoriMode ? curCol : (rows[activeRow + 1].activeCardIdx || 0);
-                        focusRowCard(activeRow + 1, nextCol);
-                    }
+                    if (activeRow < rows.length - 1) focusRowCard(activeRow + 1, rows[activeRow + 1].activeCardIdx || 0);
                 } else {
-                    if (activeRow > 0) {
-                        var prevCol = isShikimoriMode ? curCol : (rows[activeRow - 1].activeCardIdx || 0);
-                        focusRowCard(activeRow - 1, prevCol);
-                    }
+                    if (activeRow > 0) focusRowCard(activeRow - 1, rows[activeRow - 1].activeCardIdx || 0);
                 }
             }
 
@@ -15339,7 +15522,9 @@
                 $root.on('wheel', onWheelHandler);
 
                 if (isShikimoriMode) {
-                    shikiPerRow = computeShikimoriPerRow();
+                    $root.data('tv_shiki_reflow', syncShikimoriGridLayout);
+                    $(window).on('resize', onShikiWindowResize);
+                    shikiCols = computeShikimoriCols();
                     shikiNet = new Lampa.Reguest();
                     shikiPager = ShikimoriCatalog.createPager(shikiNet);
                     shikiPage = (object && object.page) ? (parseInt(object.page, 10) || 1) : 1;
@@ -15360,9 +15545,10 @@
                             }
 
                             built = true;
+                            syncShikimoriGridLayout(false);
                             appendShikimoriCards(list);
 
-                            if (!rows.length) {
+                            if (!shikiElements.length) {
                                 $rowsWrap.append('<div class="tv-home__empty">' + escapeHtml(Lampa.Lang.translate('empty_title') || 'Порожньо') + '</div>');
                                 if (ShikimoriCatalog.activeFilters()) {
                                     Lampa.Noty.show(t('tv_shiki_empty_filter'));
@@ -15374,13 +15560,16 @@
                                 self.activity.toggle();
                             }
 
-                            if (rows.length) {
-                                var firstCard = rows[0].items && rows[0].items[0];
+                            if (shikiElements.length) {
+                                var firstCard = shikiItems[0];
                                 if (firstCard) updateHeroForCard(firstCard, 0);
                                 setTimeout(function () {
-                                    if (!destroyed && !paused && activeRow === 0) focusRowCard(0, rows[0].activeCardIdx || 0);
+                                    if (!destroyed && !paused) {
+                                        syncShikimoriGridLayout(false);
+                                        focusShikimoriCard(shikiActiveIdx || 0);
+                                    }
                                 }, 30);
-                                if (rows.length <= 2 && !shikiEnded) {
+                                if (Math.ceil(shikiElements.length / Math.max(1, shikiCols)) <= 2 && !shikiEnded) {
                                     maybeLoadNextBatch();
                                 }
                             }
@@ -15422,9 +15611,82 @@
                 HomeSections.applyCardSizeClass($root);
                 showShikimoriFilterButton();
 
+                if (isShikimoriMode) {
+                    syncShikimoriGridLayout(false);
+                    if (built) refreshAllShikimoriRows();
+
+                    Lampa.Controller.add('content', {
+                        toggle: function () {
+                            syncShikimoriGridLayout(false);
+                            if (shikiElements.length) {
+                                focusShikimoriCard(Math.min(shikiActiveIdx, shikiElements.length - 1));
+                            } else {
+                                Lampa.Controller.collectionSet($root);
+                            }
+                        },
+                        left: function () {
+                            if (!shikiElements.length) {
+                                Lampa.Controller.toggle('menu');
+                                return;
+                            }
+                            var cols = Math.max(1, shikiCols);
+                            if ((shikiActiveIdx % cols) > 0) {
+                                focusShikimoriCard(shikiActiveIdx - 1);
+                            } else {
+                                Lampa.Controller.toggle('menu');
+                            }
+                        },
+                        right: function () {
+                            if (!shikiElements.length) {
+                                ShikimoriCatalog.openFilter();
+                                return;
+                            }
+                            var cols = Math.max(1, shikiCols);
+                            var rowIdx = Math.floor(shikiActiveIdx / cols);
+                            var rowEnd = Math.min(shikiElements.length - 1, (rowIdx + 1) * cols - 1);
+                            if (shikiActiveIdx < rowEnd) {
+                                focusShikimoriCard(shikiActiveIdx + 1);
+                            } else {
+                                ShikimoriCatalog.openFilter();
+                            }
+                        },
+                        up: function () {
+                            var cols = Math.max(1, shikiCols);
+                            if (shikiActiveIdx >= cols) {
+                                focusShikimoriCard(shikiActiveIdx - cols);
+                            } else {
+                                Lampa.Controller.toggle('head');
+                            }
+                        },
+                        down: function () {
+                            if (!shikiElements.length) return;
+                            var cols = Math.max(1, shikiCols);
+                            var rowIdx = Math.floor(shikiActiveIdx / cols);
+                            var totalRows = Math.ceil(shikiElements.length / cols);
+                            if (rowIdx < totalRows - 1) {
+                                focusShikimoriCard(Math.min(shikiElements.length - 1, shikiActiveIdx + cols));
+                            } else {
+                                maybeLoadNextBatch();
+                            }
+                        },
+                        back: function () {
+                            var cols = Math.max(1, shikiCols);
+                            if (shikiActiveIdx >= cols) {
+                                focusShikimoriCard(0);
+                            } else if (Lampa.Activity && typeof Lampa.Activity.all === 'function' && (Lampa.Activity.all() || []).length > 1) {
+                                Lampa.Activity.backward();
+                            } else {
+                                Lampa.Controller.toggle('menu');
+                            }
+                        }
+                    });
+
+                    Lampa.Controller.toggle('content');
+                    return;
+                }
+
                 if (built) {
-                    if (isShikimoriMode) refreshAllShikimoriRows();
-                    else refreshContinueRowLive();
+                    refreshContinueRowLive();
                 }
 
                 Lampa.Controller.add('content', {
@@ -15450,24 +15712,16 @@
                         }
                     },
                     right: function () {
-                        if (!rows.length) {
-                            if (isShikimoriMode) ShikimoriCatalog.openFilter();
-                            return;
-                        }
+                        if (!rows.length) return;
                         var rowObj = rows[activeRow];
                         if (rowObj && rowObj.activeCardIdx < rowObj.elements.length - 1) {
                             focusRowCard(activeRow, rowObj.activeCardIdx + 1);
-                        } else if (isShikimoriMode) {
-                            ShikimoriCatalog.openFilter();
                         }
                     },
                     up: function () {
                         if (activeRow > 0) {
                             var targetRow = activeRow - 1;
-                            var targetCol = isShikimoriMode
-                                ? ((rows[activeRow] && rows[activeRow].activeCardIdx) || 0)
-                                : (rows[targetRow].activeCardIdx || 0);
-                            focusRowCard(targetRow, targetCol);
+                            focusRowCard(targetRow, rows[targetRow].activeCardIdx || 0);
                         } else {
                             Lampa.Controller.toggle('head');
                         }
@@ -15475,19 +15729,14 @@
                     down: function () {
                         if (activeRow < rows.length - 1) {
                             var targetRow = activeRow + 1;
-                            var targetCol = isShikimoriMode
-                                ? ((rows[activeRow] && rows[activeRow].activeCardIdx) || 0)
-                                : (rows[targetRow].activeCardIdx || 0);
-                            focusRowCard(targetRow, targetCol);
+                            focusRowCard(targetRow, rows[targetRow].activeCardIdx || 0);
                         } else {
                             maybeLoadNextBatch();
                         }
                     },
                     back: function () {
                         if (activeRow > 0) {
-                            focusRowCard(0, isShikimoriMode ? 0 : (rows[0].activeCardIdx || 0));
-                        } else if (isShikimoriMode && Lampa.Activity && typeof Lampa.Activity.all === 'function' && (Lampa.Activity.all() || []).length > 1) {
-                            Lampa.Activity.backward();
+                            focusRowCard(0, rows[0].activeCardIdx || 0);
                         } else {
                             Lampa.Controller.toggle('menu');
                         }
@@ -15533,6 +15782,13 @@
                     try { shikiNet.clear(); } catch (e) {}
                 }
                 shikiNet = null;
+                if (shikiResizeTimer) {
+                    clearTimeout(shikiResizeTimer);
+                    shikiResizeTimer = null;
+                }
+                if (isShikimoriMode) {
+                    $(window).off('resize', onShikiWindowResize);
+                }
                 if (heroDebounceTimer) {
                     clearTimeout(heroDebounceTimer);
                     heroDebounceTimer = null;
@@ -16767,8 +17023,9 @@
             '.tv-home__empty{padding:4em 0;font-size:1.4em;color:rgba(255,255,255,.6)}' +
             '.tv-home-row{position:relative;margin-bottom:2.1em}' +
             '.tv-home-row--first{margin-bottom:2.3em}' +
-            '.tv-home--shikimori .tv-home-row{margin-bottom:1.5em}' +
-            '.tv-home--shikimori .tv-home-row__track .tv-home-card:last-child{margin-right:0}' +
+            '.tv-shiki-grid{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:0 -.575em;overflow:visible}' +
+            '.tv-shiki-grid__cell{padding:0 .575em 1.5em .575em;box-sizing:border-box;-webkit-flex-shrink:0;flex-shrink:0;overflow:visible}' +
+            '.tv-shiki-grid__cell .tv-home-card{width:100% !important;margin-right:0 !important}' +
             '.tv-home-row__head{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:baseline;-webkit-align-items:baseline;align-items:baseline;margin-bottom:1.2em}' +
             '.tv-home-row__head.hide{display:none}' +
             '.tv-home-row__title{font-size:1.38em;font-weight:700;color:#fff;letter-spacing:-.01em;margin-right:.8em}' +
