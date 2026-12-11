@@ -397,6 +397,13 @@
         },
         tv_head_search: { ru: 'Поиск', uk: 'Пошук', en: 'Search', be: 'Пошук' },
         tv_head_settings: { ru: 'Настройки', uk: 'Налаштування', en: 'Settings', be: 'Налады' },
+        tv_head_shikimori_filter: { ru: 'Фильтр Shikimori', uk: 'Фільтр Shikimori', en: 'Shikimori filter', be: 'Фільтр Shikimori' },
+        tv_shiki_empty_filter: {
+            ru: 'Ничего не найдено — измените фильтр (кнопка в шапке или нажмите вправо)',
+            uk: 'Нічого не знайдено — змініть фільтр (кнопка в шапці або натисніть вправо)',
+            en: 'Nothing found — change filter (header button or press right)',
+            be: 'Нічога не знойдзена — змяніце фільтр (кнопка ў шапцы або націсніце ўправа)'
+        },
         tv_head_premium: { ru: 'Премиум', uk: 'Преміум', en: 'Premium', be: 'Прэміум' },
         tv_head_profile: { ru: 'Профиль', uk: 'Профіль', en: 'Profile', be: 'Профіль' },
         tv_head_feed: { ru: 'Новости', uk: 'Новини', en: 'Feed', be: 'Навіны' },
@@ -8984,6 +8991,7 @@
         var ITEMS = [
             { key: 'head_filter_show_search', lang: 'tv_head_search', selector: '.open--search', def: true },
             { key: 'head_filter_show_settings', lang: 'tv_head_settings', selector: '.open--settings', def: true },
+            { key: 'head_filter_show_shikimori_filter', lang: 'tv_head_shikimori_filter', selector: '.shikimori_catalog__filter', def: true },
             { key: 'head_filter_show_profile', lang: 'tv_head_profile', selector: '.open--profile', def: false },
             { key: 'head_filter_show_notice', lang: 'tv_head_notice', selector: '.notice--icon', def: false },
             { key: 'head_filter_show_feed', lang: 'tv_head_feed', selector: '.open--feed', def: false },
@@ -10463,7 +10471,8 @@
          * перезагружается один раз — при выходе из меню (onApply).
          */
         function openFilter(onApply) {
-            var controller = Lampa.Controller.enabled().name;
+            var curCtrl = Lampa.Controller && typeof Lampa.Controller.enabled === 'function' ? Lampa.Controller.enabled() : null;
+            var controller = (curCtrl && curCtrl.name) || 'content';
             var net = new Lampa.Reguest();
             var changed = false;
 
@@ -10655,7 +10664,7 @@
         function addFilterButton() {
             var count = activeFilters();
             var button = $(
-                '<div class="head__action selector ' + ID + '__filter" style="position:relative">' +
+                '<div class="head__action selector ' + ID + '__filter" data-title="' + escape(t('tv_head_shikimori_filter')) + '" style="position:relative">' +
                 '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5L3 4z" fill="currentColor"/></svg>' +
                 '</div>'
             );
@@ -10675,7 +10684,37 @@
                 button.on('hover:enter', action);
             }
 
+            try {
+                if (typeof HeadFilter !== 'undefined' && HeadFilter && typeof HeadFilter.applyAll === 'function') {
+                    HeadFilter.applyAll();
+                }
+            } catch (e) {}
+
             return button;
+        }
+
+        /**
+         * Відкривати фільтри при натисканні вправо на правому краї сітки (як меню при натисканні вліво).
+         */
+        function bindRightFilterOnContent() {
+            setTimeout(function () {
+                try {
+                    var active = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
+                    if (!active || active.component !== COMPONENT) return;
+                    var cur = Lampa.Controller && typeof Lampa.Controller.enabled === 'function' ? Lampa.Controller.enabled() : null;
+                    if (!cur || cur.name !== 'content' || !cur.controller || cur.controller.__shiki_right_filter) return;
+                    var origRight = cur.controller.right;
+                    cur.controller.__shiki_right_filter = true;
+                    cur.controller.right = function () {
+                        if (typeof window.Navigator !== 'undefined' && typeof window.Navigator.canmove === 'function' && window.Navigator.canmove('right')) {
+                            if (typeof origRight === 'function') origRight.apply(this, arguments);
+                            else window.Navigator.move('right');
+                        } else {
+                            openFilter(applyFilter);
+                        }
+                    };
+                } catch (e) {}
+            }, 0);
         }
 
         /* ------------------------------------------------------------------ *
@@ -11497,11 +11536,13 @@
                 // Кнопка фильтра живёт в шапке, пока каталог на экране.
                 onStart: function () {
                     showButton();
+                    bindRightFilterOnContent();
                 },
                 // Пустой результат: Empty подменяет start(), onStart не придёт, а кнопка
                 // нужна именно здесь — чтобы ослабить фильтр.
                 onEmpty: function () {
                     showButton();
+                    bindRightFilterOnContent();
                     if (activeFilters()) Lampa.Noty.show('Ничего не найдено — измените фильтр (кнопка в шапке)');
                 },
                 onPause: hideButton,
@@ -11598,6 +11639,7 @@
             comp.start = function () {
                 showButton();
                 baseStart.call(comp);
+                bindRightFilterOnContent();
             };
 
             comp.pause = function () {
@@ -11609,6 +11651,7 @@
             comp.empty = function () {
                 empty.apply(comp, arguments);
                 showButton();
+                bindRightFilterOnContent();
                 if (activeFilters()) Lampa.Noty.show('Ничего не найдено — измените фильтр (кнопка в шапке)');
             };
 
@@ -11741,8 +11784,12 @@
             var domains = {};
             for (var i = 0; i < MIRRORS.length; i++) domains[MIRRORS[i]] = MIRRORS[i];
 
-            param('section', 'select', 'ongoing', 'Раздел каталога', '', SECTIONS);
-            param('order', 'select', 'popularity', 'Сортировка', '', ORDERS);
+            param('section', 'select', 'ongoing', 'Раздел каталога', '', SECTIONS, function () {
+                if (typeof markHomeSettingsDirty === 'function') markHomeSettingsDirty();
+            });
+            param('order', 'select', 'popularity', 'Сортировка', '', ORDERS, function () {
+                if (typeof markHomeSettingsDirty === 'function') markHomeSettingsDirty();
+            });
             param('kind', 'select', 'tv_ona', 'Форматы', '', KIND_NAMES, function () {
                 if (typeof markHomeSettingsDirty === 'function') markHomeSettingsDirty();
             });
@@ -11826,6 +11873,7 @@
 
         return {
             SUB_COMPONENT: SUB_COMPONENT,
+            COMPONENT: COMPONENT,
             init: init,
             addSettingsParams: addSettingsParams,
             onFullEvent: onFullEvent,
@@ -11833,6 +11881,18 @@
             showMenu: showMenu,
             openOngoing: openOngoing,
             openCatalog: openCatalog,
+            openFilter: function () { openFilter(applyFilter); },
+            addFilterButton: addFilterButton,
+            activeFilters: activeFilters,
+            currentSection: currentSection,
+            sectionTitle: function () { return SECTIONS[currentSection()] || ''; },
+            catalogTitle: catalogTitle,
+            createPager: function (net) { return pager(net, true); },
+            syncCardLink: function (card) {
+                if (!card || !card.shikimori || isLinked(card)) return;
+                var cached = cacheGet(card.shikimori.id);
+                if (cached) linkCard(card, cached);
+            },
             posterFallback: posterFallback,
             badgeText: badgeText,
             scheduleText: scheduleText,
@@ -13282,6 +13342,7 @@
     var HomeScreen = (function () {
         var origMainComponent = null;
         var origCategoryComponent = null;
+        var origShikimoriComponent = null;
         var initialized = false;
 
         function resolveImgUrl(path, size) {
@@ -13752,7 +13813,8 @@
         function NetflixMainComponent(object, mode) {
             var self = this;
             this.__is_tv_home = true;
-            var screenMode = mode === 'category' ? 'category' : 'main';
+            var screenMode = mode === 'category' ? 'category' : (mode === 'shikimori' ? 'shikimori' : 'main');
+            var isShikimoriMode = screenMode === 'shikimori';
             var categoryUrl = (object && object.url) ? String(object.url).toLowerCase() : '';
             var mediaFilter = '';
             if (screenMode === 'category') {
@@ -13767,6 +13829,13 @@
             var nextBatchFn = null;
             var loadingNext = false;
             var isExtended = HomeSections.isExtendedRowsMode();
+
+            var shikiNet = null;
+            var shikiPager = null;
+            var shikiPage = 0;
+            var shikiEnded = false;
+            var shikiPerRow = 6;
+            var shikiFilterBtn = null;
 
             var rows = [];
             var seenBlockIds = {};
@@ -13798,7 +13867,7 @@
                 '</div>';
 
             var $root = $(
-                '<div class="tv-home tv-home--size-' + HomeSections.getCardSize() + (isExtended ? ' tv-home--extended' : '') + '">' +
+                '<div class="tv-home tv-home--size-' + HomeSections.getCardSize() + (isExtended ? ' tv-home--extended' : '') + (isShikimoriMode ? ' tv-home--shikimori' : '') + '">' +
                     '<div class="tv-home__bg">' +
                         '<img class="tv-home__bg-img" alt="" />' +
                         '<div class="tv-home__bg-grad-x"></div>' +
@@ -13837,6 +13906,45 @@
                 if (tmdbNetwork && typeof tmdbNetwork.clear === 'function') {
                     try { tmdbNetwork.clear(); } catch (e) {}
                 }
+            }
+
+            function showShikimoriFilterButton() {
+                if (!isShikimoriMode) return;
+                hideShikimoriFilterButton();
+                shikiFilterBtn = ShikimoriCatalog.addFilterButton();
+            }
+
+            function hideShikimoriFilterButton() {
+                if (shikiFilterBtn) {
+                    try { shikiFilterBtn.remove(); } catch (e) {}
+                }
+                shikiFilterBtn = null;
+            }
+
+            function computeShikimoriPerRow() {
+                var baseFont = parseFloat($('body').css('font-size')) || 16;
+                var size = HomeSections.getCardSize();
+                var cardEm = size === 'small' ? 8.4 : (size === 'large' ? 12.4 : (size === 'xlarge' ? 14.4 : 10.4));
+                var isMobile = window.innerWidth <= 767;
+                var padEm = isMobile ? 2.4 : 7.2;
+                if (isMobile) cardEm = 8.6;
+                var totalW = ($root[0] && $root[0].clientWidth) || window.innerWidth || 1280;
+                var innerEm = Math.max(20, (totalW / baseFont) - padEm);
+                var gapEm = 1.15;
+                var count = Math.floor((innerEm + gapEm) / (cardEm + gapEm));
+                return Math.max(2, Math.min(12, count));
+            }
+
+            function shikiKindLabel(kind) {
+                var map = {
+                    tv: 'TV',
+                    ona: 'ONA',
+                    ova: 'OVA',
+                    movie: 'Movie',
+                    special: 'Special',
+                    tv_special: 'TV Special'
+                };
+                return map[kind] || '';
             }
 
             function preloadAndDecodeHomeImage(url, onReady, onError) {
@@ -14018,17 +14126,32 @@
                 }
                 stopCarousel();
 
-                // 1. Eyebrow (ТОП-10 + жанры)
+                // 1. Eyebrow (ТОП-10 + жанри; для каталогу Shikimori — розділ та формат)
                 var genres = ImdbCardRatings.getCardGenres(card, 3);
+                var shikiAnime = card.shikimori || null;
                 var rankNum = (typeof cardIndex === 'number' && cardIndex >= 0 && cardIndex < 10) ? (cardIndex + 1) : 0;
                 var eyebrowParts = [];
-                if (rankNum > 0) {
-                    $topPill.text(t('tv_home_top10_badge')).removeClass('hide');
-                    eyebrowParts.push('№' + rankNum + ' ' + t('tv_home_top_today'));
+                if (isShikimoriMode && shikiAnime) {
+                    var shikiSec = ShikimoriCatalog.currentSection();
+                    var shikiKind = shikiKindLabel(shikiAnime.kind);
+                    if (shikiSec === 'top' && rankNum > 0) {
+                        $topPill.text(t('tv_home_top10_badge')).removeClass('hide');
+                        eyebrowParts.push('№' + rankNum);
+                    } else {
+                        $topPill.addClass('hide');
+                        var secTitle = ShikimoriCatalog.sectionTitle();
+                        if (secTitle) eyebrowParts.push(secTitle);
+                    }
+                    if (shikiKind) eyebrowParts.push(shikiKind);
                 } else {
-                    $topPill.addClass('hide');
+                    if (rankNum > 0) {
+                        $topPill.text(t('tv_home_top10_badge')).removeClass('hide');
+                        eyebrowParts.push('№' + rankNum + ' ' + t('tv_home_top_today'));
+                    } else {
+                        $topPill.addClass('hide');
+                    }
+                    for (var g = 0; g < genres.length; g++) eyebrowParts.push(genres[g]);
                 }
-                for (var g = 0; g < genres.length; g++) eyebrowParts.push(genres[g]);
                 if (eyebrowParts.length) {
                     $eyebrowText.text(eyebrowParts.join(' • '));
                     $eyebrow.removeClass('hide');
@@ -14041,7 +14164,6 @@
 
                 // 3. Мета-строка (Shikimori / IMDb • 8.6, год, хронометраж/сезоны, PG, качество)
                 var metaHtml = '';
-                var shikiAnime = card.shikimori || null;
                 if (shikiAnime) {
                     var shikiScore = ImdbCardRatings.formatScore(shikiAnime.score || card.vote_average);
                     if (shikiScore) {
@@ -14084,14 +14206,34 @@
                 }
                 $heroMeta.html(metaHtml);
 
-                // 4. Описание (3 строки)
-                $heroDesc.text(card.overview || '');
+                // 4. Опис (3 рядки); для Shikimori без опису показуємо оригінальну назву
+                var heroDescText = card.overview || '';
+                if (!heroDescText && shikiAnime && shikiAnime.name && shikiAnime.name !== getCardTitle(card)) {
+                    heroDescText = shikiAnime.name;
+                }
+                $heroDesc.text(heroDescText);
 
-                // 5. Немедленный задник из карточки + дебаунс на TMDB /images (только если id числовой TMDB)
+                // 5. Негайний фон із картки + дебаунс на TMDB /images (лише для числового TMDB id)
                 var hasNumericTmdbId = (typeof card.id === 'number' || /^\d+$/.test(String(card.id || '')));
                 if (!hasNumericTmdbId) {
-                    var shikiBg = resolveImgUrl(card.backdrop_path || card.poster || card.poster_path || card.img, 'w780');
-                    if (shikiBg) setHeroBackgroundSmooth(shikiBg, !activeBgUrl);
+                    var shikiCandidates = [];
+                    var primaryBg = resolveImgUrl(card.backdrop_path || card.poster || card.poster_path || card.img, 'w780');
+                    if (primaryBg) shikiCandidates.push(primaryBg);
+                    if (Array.isArray(card.poster_chain)) {
+                        for (var pc = 0; pc < card.poster_chain.length; pc++) {
+                            var altBg = resolveImgUrl(card.poster_chain[pc], 'w780');
+                            if (altBg && shikiCandidates.indexOf(altBg) < 0) shikiCandidates.push(altBg);
+                        }
+                    }
+                    (function tryShikiBg(idx) {
+                        if (destroyed || mySeq !== heroSeq || idx >= shikiCandidates.length) return;
+                        preloadAndDecodeHomeImage(shikiCandidates[idx], function () {
+                            if (destroyed || mySeq !== heroSeq) return;
+                            setHeroBackgroundSmooth(shikiCandidates[idx], !activeBgUrl);
+                        }, function () {
+                            tryShikiBg(idx + 1);
+                        });
+                    })(0);
                     return;
                 }
 
@@ -14099,9 +14241,11 @@
                 if (cached) {
                     applyCachedOrFetchedTmdbMedia(card, mySeq);
                 } else {
-                    if (card.backdrop_path) {
-                        var fallbackBg = resolveImgUrl(card.backdrop_path, 'w1280');
-                        setHeroBackgroundSmooth(fallbackBg, !activeBgUrl);
+                    var immediateBg = card.backdrop_path
+                        ? resolveImgUrl(card.backdrop_path, 'w1280')
+                        : resolveImgUrl(card.poster || card.poster_path || card.img, 'w780');
+                    if (immediateBg) {
+                        setHeroBackgroundSmooth(immediateBg, !activeBgUrl);
                     }
                     heroDebounceTimer = setTimeout(function () {
                         heroDebounceTimer = null;
@@ -14730,7 +14874,7 @@
             function buildRowObject(spec, isFirstRow) {
                 var $row = $(
                     '<div class="tv-home-row' + (isFirstRow ? ' tv-home-row--first' : '') + '" data-block-id="' + escapeHtml(spec.id) + '">' +
-                        '<div class="tv-home-row__head' + (isFirstRow ? ' hide' : '') + '">' +
+                        '<div class="tv-home-row__head' + ((isFirstRow || spec.hideHead) ? ' hide' : '') + '">' +
                             '<div class="tv-home-row__title"></div>' +
                             '<div class="tv-home-row__sub"></div>' +
                         '</div>' +
@@ -14973,7 +15117,95 @@
                 return specs;
             }
 
+            function appendShikimoriCards(cards) {
+                if (!Array.isArray(cards) || !cards.length) return;
+                var offset = 0;
+
+                // Доповнюємо останній неповний ряд перед створенням нових рядів
+                if (rows.length) {
+                    var lastRow = rows[rows.length - 1];
+                    if (lastRow && lastRow.elements.length < shikiPerRow) {
+                        var need = shikiPerRow - lastRow.elements.length;
+                        var fill = Math.min(need, cards.length);
+                        for (var f = 0; f < fill; f++) {
+                            var cCard = cards[f];
+                            var cIdx = lastRow.elements.length;
+                            var $cEl = createPosterCard(cCard, lastRow, cIdx);
+                            lastRow.items.push(cCard);
+                            lastRow.$track.append($cEl);
+                            lastRow.elements.push($cEl[0]);
+                        }
+                        offset = fill;
+                    }
+                }
+
+                while (offset < cards.length) {
+                    var slice = cards.slice(offset, offset + shikiPerRow);
+                    offset += slice.length;
+                    var rowIdx = rows.length;
+                    var rowObj = buildRowObject({
+                        id: 'shiki_row_' + rowIdx,
+                        type: 'poster',
+                        title: '',
+                        subtitle: '',
+                        items: slice,
+                        hideHead: true,
+                        onMore: null
+                    }, rowIdx === 0);
+                    if (rowObj.elements.length) {
+                        rows.push(rowObj);
+                        $rowsWrap.append(rowObj.$el);
+                    }
+                }
+            }
+
+            function refreshAllShikimoriRows() {
+                if (!isShikimoriMode || !rows.length) return;
+                for (var r = 0; r < rows.length; r++) {
+                    var rowObj = rows[r];
+                    if (!rowObj || !rowObj.items || !rowObj.elements) continue;
+                    for (var c = 0; c < rowObj.items.length; c++) {
+                        var card = rowObj.items[c];
+                        var el = rowObj.elements[c];
+                        if (!card || !el || !card.shikimori) continue;
+                        ShikimoriCatalog.syncCardLink(card);
+                        var $c = $(el);
+                        refreshShikimoriHomeCard($c, card);
+                        var pct = getCardWatchPercent(card);
+                        var $bar = $c.find('.tv-home-card__progress');
+                        if (pct > 0) {
+                            if ($bar.length) $bar.find('.tv-home-card__progress-bar').css('width', pct + '%');
+                            else $c.find('.tv-home-card__box').append('<div class="tv-home-card__progress"><div class="tv-home-card__progress-bar" style="width:' + pct + '%"></div></div>');
+                        } else if ($bar.length) {
+                            $bar.remove();
+                        }
+                    }
+                }
+            }
+
             function maybeLoadNextBatch() {
+                if (isShikimoriMode) {
+                    if (destroyed || loadingNext || shikiEnded || !shikiPager) return;
+                    loadingNext = true;
+                    var nextPage = shikiPage + 1;
+                    shikiPager(nextPage, function (data) {
+                        loadingNext = false;
+                        if (destroyed) return;
+                        shikiPage = nextPage;
+                        var list = data && Array.isArray(data.results) ? data.results : [];
+                        shikiEnded = !data || (typeof data.total_pages === 'number' && data.total_pages <= nextPage);
+                        if (list.length) {
+                            appendShikimoriCards(list);
+                        } else if (!shikiEnded) {
+                            maybeLoadNextBatch();
+                        }
+                    }, function () {
+                        loadingNext = false;
+                        shikiEnded = true;
+                    });
+                    return;
+                }
+
                 if (destroyed || loadingNext || typeof nextBatchFn !== 'function') return;
                 loadingNext = true;
                 try {
@@ -15088,16 +15320,84 @@
                 if (Lampa.Select && typeof Lampa.Select.opened === 'function' && Lampa.Select.opened()) return;
                 var dy = ev.deltaY || (ev.originalEvent && ev.originalEvent.deltaY) || 0;
                 if (Math.abs(dy) < 10) return;
+                var curCol = (rows[activeRow] && rows[activeRow].activeCardIdx) || 0;
                 if (dy > 0) {
-                    if (activeRow < rows.length - 1) focusRowCard(activeRow + 1, rows[activeRow + 1].activeCardIdx || 0);
+                    if (activeRow < rows.length - 1) {
+                        var nextCol = isShikimoriMode ? curCol : (rows[activeRow + 1].activeCardIdx || 0);
+                        focusRowCard(activeRow + 1, nextCol);
+                    }
                 } else {
-                    if (activeRow > 0) focusRowCard(activeRow - 1, rows[activeRow - 1].activeCardIdx || 0);
+                    if (activeRow > 0) {
+                        var prevCol = isShikimoriMode ? curCol : (rows[activeRow - 1].activeCardIdx || 0);
+                        focusRowCard(activeRow - 1, prevCol);
+                    }
                 }
             }
 
             this.create = function () {
                 if (self.activity) self.activity.loader(true);
                 $root.on('wheel', onWheelHandler);
+
+                if (isShikimoriMode) {
+                    shikiPerRow = computeShikimoriPerRow();
+                    shikiNet = new Lampa.Reguest();
+                    shikiPager = ShikimoriCatalog.createPager(shikiNet);
+                    shikiPage = (object && object.page) ? (parseInt(object.page, 10) || 1) : 1;
+                    shikiEnded = false;
+
+                    var emptyRetries = 0;
+                    var loadInitialShiki = function (pageNum) {
+                        shikiPager(pageNum, function (data) {
+                            if (destroyed) return;
+                            var list = data && Array.isArray(data.results) ? data.results : [];
+                            shikiPage = pageNum;
+                            shikiEnded = !data || (typeof data.total_pages === 'number' && data.total_pages <= pageNum);
+
+                            if (!list.length && !shikiEnded && emptyRetries < 3) {
+                                emptyRetries++;
+                                loadInitialShiki(pageNum + 1);
+                                return;
+                            }
+
+                            built = true;
+                            appendShikimoriCards(list);
+
+                            if (!rows.length) {
+                                $rowsWrap.append('<div class="tv-home__empty">' + escapeHtml(Lampa.Lang.translate('empty_title') || 'Порожньо') + '</div>');
+                                if (ShikimoriCatalog.activeFilters()) {
+                                    Lampa.Noty.show(t('tv_shiki_empty_filter'));
+                                }
+                            }
+
+                            if (self.activity) {
+                                self.activity.loader(false);
+                                self.activity.toggle();
+                            }
+
+                            if (rows.length) {
+                                var firstCard = rows[0].items && rows[0].items[0];
+                                if (firstCard) updateHeroForCard(firstCard, 0);
+                                setTimeout(function () {
+                                    if (!destroyed && !paused && activeRow === 0) focusRowCard(0, rows[0].activeCardIdx || 0);
+                                }, 30);
+                                if (rows.length <= 2 && !shikiEnded) {
+                                    maybeLoadNextBatch();
+                                }
+                            }
+                        }, function () {
+                            if (destroyed) return;
+                            built = true;
+                            if (self.activity) {
+                                self.activity.loader(false);
+                                self.activity.toggle();
+                            }
+                            $rowsWrap.append('<div class="tv-home__empty">' + escapeHtml(Lampa.Lang.translate('empty_title') || 'Порожньо') + '</div>');
+                        });
+                    };
+
+                    loadInitialShiki(shikiPage);
+                    return;
+                }
 
                 var apiFn = (screenMode === 'category' && Lampa.Api && typeof Lampa.Api.category === 'function')
                     ? Lampa.Api.category
@@ -15120,9 +15420,11 @@
                 paused = false;
                 $('body').addClass('tv-home-active');
                 HomeSections.applyCardSizeClass($root);
+                showShikimoriFilterButton();
 
                 if (built) {
-                    refreshContinueRowLive();
+                    if (isShikimoriMode) refreshAllShikimoriRows();
+                    else refreshContinueRowLive();
                 }
 
                 Lampa.Controller.add('content', {
@@ -15148,16 +15450,24 @@
                         }
                     },
                     right: function () {
-                        if (!rows.length) return;
+                        if (!rows.length) {
+                            if (isShikimoriMode) ShikimoriCatalog.openFilter();
+                            return;
+                        }
                         var rowObj = rows[activeRow];
                         if (rowObj && rowObj.activeCardIdx < rowObj.elements.length - 1) {
                             focusRowCard(activeRow, rowObj.activeCardIdx + 1);
+                        } else if (isShikimoriMode) {
+                            ShikimoriCatalog.openFilter();
                         }
                     },
                     up: function () {
                         if (activeRow > 0) {
                             var targetRow = activeRow - 1;
-                            focusRowCard(targetRow, rows[targetRow].activeCardIdx || 0);
+                            var targetCol = isShikimoriMode
+                                ? ((rows[activeRow] && rows[activeRow].activeCardIdx) || 0)
+                                : (rows[targetRow].activeCardIdx || 0);
+                            focusRowCard(targetRow, targetCol);
                         } else {
                             Lampa.Controller.toggle('head');
                         }
@@ -15165,14 +15475,19 @@
                     down: function () {
                         if (activeRow < rows.length - 1) {
                             var targetRow = activeRow + 1;
-                            focusRowCard(targetRow, rows[targetRow].activeCardIdx || 0);
+                            var targetCol = isShikimoriMode
+                                ? ((rows[activeRow] && rows[activeRow].activeCardIdx) || 0)
+                                : (rows[targetRow].activeCardIdx || 0);
+                            focusRowCard(targetRow, targetCol);
                         } else {
                             maybeLoadNextBatch();
                         }
                     },
                     back: function () {
                         if (activeRow > 0) {
-                            focusRowCard(0, rows[0].activeCardIdx || 0);
+                            focusRowCard(0, isShikimoriMode ? 0 : (rows[0].activeCardIdx || 0));
+                        } else if (isShikimoriMode && Lampa.Activity && typeof Lampa.Activity.all === 'function' && (Lampa.Activity.all() || []).length > 1) {
+                            Lampa.Activity.backward();
                         } else {
                             Lampa.Controller.toggle('menu');
                         }
@@ -15184,6 +15499,7 @@
 
             this.pause = function () {
                 paused = true;
+                hideShikimoriFilterButton();
                 stopCarousel();
                 if (lowerBgTimer) {
                     clearTimeout(lowerBgTimer);
@@ -15194,6 +15510,7 @@
 
             this.stop = function () {
                 paused = true;
+                hideShikimoriFilterButton();
                 stopCarousel();
                 if (lowerBgTimer) {
                     clearTimeout(lowerBgTimer);
@@ -15209,8 +15526,13 @@
             this.destroy = function () {
                 destroyed = true;
                 paused = true;
+                hideShikimoriFilterButton();
                 stopCarousel();
                 abortTmdbNet();
+                if (shikiNet && typeof shikiNet.clear === 'function') {
+                    try { shikiNet.clear(); } catch (e) {}
+                }
+                shikiNet = null;
                 if (heroDebounceTimer) {
                     clearTimeout(heroDebounceTimer);
                     heroDebounceTimer = null;
@@ -15330,6 +15652,7 @@
 
             origMainComponent = Lampa.Component.get('main');
             origCategoryComponent = Lampa.Component.get('category');
+            origShikimoriComponent = Lampa.Component.get(ShikimoriCatalog.COMPONENT);
 
             Lampa.Component.add('main', function (object) {
                 if (HomeSections.isHomeEnabled()) {
@@ -15351,17 +15674,28 @@
                 return new NetflixMainComponent(object, 'category');
             });
 
-            // Если главный экран или категория уже открыты на момент загрузки плагина — мягко перезапустим в новом стиле
+            // Підключаємо ті самі налаштування Netflix-рядів і карток до каталогу Shikimori
+            Lampa.Component.add(ShikimoriCatalog.COMPONENT, function (object) {
+                if (HomeSections.isHomeEnabled()) {
+                    return new NetflixMainComponent(object, 'shikimori');
+                }
+                if (origShikimoriComponent) {
+                    return new origShikimoriComponent(object);
+                }
+                return new NetflixMainComponent(object, 'shikimori');
+            });
+
+            // Якщо головний екран, категорія або каталог Shikimori вже відкриті — м'яко перезапускаємо в новому стилі
             try {
                 if (HomeSections.isHomeEnabled() && Lampa.Activity && typeof Lampa.Activity.active === 'function') {
                     var act = Lampa.Activity.active();
-                    if (act && (act.component === 'main' || act.component === 'category')) {
+                    if (act && (act.component === 'main' || act.component === 'category' || act.component === ShikimoriCatalog.COMPONENT)) {
                         var curComp = act.activity && typeof act.activity.component === 'function' ? act.activity.component() : null;
                         if (!curComp || !curComp.__is_tv_home) {
                             setTimeout(function () {
                                 try {
                                     var nowAct = Lampa.Activity.active();
-                                    if (nowAct && (nowAct.component === 'main' || nowAct.component === 'category')) {
+                                    if (nowAct && (nowAct.component === 'main' || nowAct.component === 'category' || nowAct.component === ShikimoriCatalog.COMPONENT)) {
                                         var nowComp = nowAct.activity && typeof nowAct.activity.component === 'function' ? nowAct.activity.component() : null;
                                         if (!nowComp || !nowComp.__is_tv_home) {
                                             Lampa.Activity.replace({});
@@ -15673,12 +16007,13 @@
     function refreshMainActivities() {
         HomeSections.applyCardSizeClass();
         var active = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
+        var shikiComp = ShikimoriCatalog.COMPONENT;
 
         if (Lampa.Activity && typeof Lampa.Activity.all === 'function') {
             var all = Lampa.Activity.all() || [];
             for (var i = 0; i < all.length; i++) {
                 var item = all[i];
-                if (!item || (item.component !== 'main' && item.component !== 'category') || !item.activity || item === active) continue;
+                if (!item || (item.component !== 'main' && item.component !== 'category' && item.component !== shikiComp) || !item.activity || item === active) continue;
                 try {
                     if (typeof item.activity.refresh === 'function') item.activity.refresh();
                     else if (typeof item.activity.needRefresh === 'function') item.activity.needRefresh();
@@ -15686,7 +16021,7 @@
             }
         }
 
-        if (active && (active.component === 'main' || active.component === 'category')) {
+        if (active && (active.component === 'main' || active.component === 'category' || active.component === shikiComp)) {
             try {
                 if (typeof Lampa.Activity.replace === 'function') Lampa.Activity.replace({});
             } catch (e2) {}
@@ -16432,6 +16767,8 @@
             '.tv-home__empty{padding:4em 0;font-size:1.4em;color:rgba(255,255,255,.6)}' +
             '.tv-home-row{position:relative;margin-bottom:2.1em}' +
             '.tv-home-row--first{margin-bottom:2.3em}' +
+            '.tv-home--shikimori .tv-home-row{margin-bottom:1.5em}' +
+            '.tv-home--shikimori .tv-home-row__track .tv-home-card:last-child{margin-right:0}' +
             '.tv-home-row__head{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:baseline;-webkit-align-items:baseline;align-items:baseline;margin-bottom:1.2em}' +
             '.tv-home-row__head.hide{display:none}' +
             '.tv-home-row__title{font-size:1.38em;font-weight:700;color:#fff;letter-spacing:-.01em;margin-right:.8em}' +
@@ -16639,12 +16976,13 @@
                 if (!ev) return;
                 if (ev.type === 'start') {
                     var comp = ev.component || (ev.object && ev.object.component) || '';
+                    var isTvHomeComp = (comp === 'main' || comp === 'category' || comp === ShikimoriCatalog.COMPONENT) && HomeSections.isHomeEnabled();
                     $('body').toggleClass('tv-full-active', comp === 'full');
                     cleanupGenericHeadScroll();
-                    if (comp !== 'main' && comp !== 'category') {
+                    if (!isTvHomeComp) {
                         $('body').removeClass('tv-head-scrolled');
                     }
-                    if (comp !== 'main' && comp !== 'category' && comp !== 'full' && ev.object && ev.object.activity && typeof ev.object.activity.render === 'function') {
+                    if (!isTvHomeComp && comp !== 'full' && ev.object && ev.object.activity && typeof ev.object.activity.render === 'function') {
                         var $actR = ev.object.activity.render();
                         attachGenericHeadScroll($actR);
                         genericScrollBindTimer = setTimeout(function () {
