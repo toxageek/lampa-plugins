@@ -11,8 +11,8 @@ android {
         minSdk = 21
         targetSdk = 34
         // build.sh читает versionCode/versionName отсюда — держите формат строк.
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     // Тот же ключ, что и у build.sh: APK из Android Studio ставится поверх собранного скриптом.

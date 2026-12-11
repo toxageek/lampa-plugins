@@ -22,6 +22,7 @@ public final class SettingsActivity extends Activity {
     private Button target;
     private Button mode;
     private Button language;
+    private Button prime;
     private TextView status;
 
     @Override
@@ -32,6 +33,7 @@ public final class SettingsActivity extends Activity {
         target = (Button) findViewById(R.id.btn_target);
         mode = (Button) findViewById(R.id.btn_mode);
         language = (Button) findViewById(R.id.btn_language);
+        prime = (Button) findViewById(R.id.btn_prime);
         status = (TextView) findViewById(R.id.status);
 
         ((TextView) findViewById(R.id.setup)).setText(getString(R.string.setup_text, PLUGIN_URL, getPackageName()));
@@ -58,6 +60,14 @@ public final class SettingsActivity extends Activity {
             @Override
             public void onClick(View v) {
                 chooseLanguage();
+            }
+        });
+        prime.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Prefs prefs = Prefs.of(SettingsActivity.this);
+                prefs.setPrimeToLampa(!prefs.primeToLampa());
+                refresh();
             }
         });
 
@@ -89,6 +99,8 @@ public final class SettingsActivity extends Activity {
                 prefs.mode() == Prefs.Mode.LAMPA ? R.string.mode_lampa : R.string.mode_ask)));
 
         language.setText(getString(R.string.btn_language, languageName(prefs.language())));
+        prime.setText(getString(R.string.btn_prime, getString(
+                prefs.primeToLampa() ? R.string.prime_lampa : R.string.prime_off)));
 
         Boolean assistant = isAssistant();
         status.setText(getString(assistant == null ? R.string.status_assistant_unknown

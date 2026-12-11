@@ -24,6 +24,9 @@
     <string name="btn_target">Приложение Lampa: %1$s</string>
     <string name="btn_mode">После распознавания: %1$s</string>
     <string name="btn_language">Язык распознавания: %1$s</string>
+    <string name="btn_prime">Кнопка Prime Video: %1$s</string>
+    <string name="prime_lampa">открывать Lampa</string>
+    <string name="prime_off">не перехватывать</string>
     <string name="target_title">Какое приложение открывать</string>
     <string name="target_auto">автоопределение</string>
     <string name="target_auto_found">авто (%1$s)</string>

@@ -33,6 +33,7 @@ final class Prefs {
     private static final String KEY_TARGET = "target_package";
     private static final String KEY_MODE = "mode";
     private static final String KEY_LANGUAGE = "language";
+    private static final String KEY_PRIME_TO_LAMPA = "prime_to_lampa";
 
     private final SharedPreferences sp;
 
@@ -73,5 +74,14 @@ final class Prefs {
 
     void setLanguage(String language) {
         sp.edit().putString(KEY_LANGUAGE, language == null ? "" : language).apply();
+    }
+
+    /** Перехватывать кнопку Prime Video (KEYCODE_BUTTON_7) для запуска Lampa. */
+    boolean primeToLampa() {
+        return sp.getBoolean(KEY_PRIME_TO_LAMPA, true);
+    }
+
+    void setPrimeToLampa(boolean enabled) {
+        sp.edit().putBoolean(KEY_PRIME_TO_LAMPA, enabled).apply();
     }
 }
