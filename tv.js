@@ -9310,8 +9310,8 @@
         var VERSION = '1.6.2';
         var COMPONENT = 'shikimori_catalog';
 
-        /** Зеркала Shikimori: при сетевой ошибке пробуем следующее. */
-        var MIRRORS = ['shikimori.io', 'shikimori.one', 'shikimori.me'];
+        /** Дзеркала Shikimori: при мережевій помилці пробуємо наступне. */
+        var MIRRORS = ['shiki-mori.com', 'shikimori.net', 'shikimori.io', 'shikimori.one'];
 
         /** Максимум, который отдаёт API Shikimori за запрос. */
         var PAGE_LIMIT = 50;
@@ -9437,7 +9437,8 @@
         var aliveMirror = '';
 
         function mirrorList() {
-            var preferred = aliveMirror || get('domain', MIRRORS[0]);
+            var saved = get('domain', MIRRORS[0]);
+            var preferred = aliveMirror || (MIRRORS.indexOf(saved) >= 0 ? saved : MIRRORS[0]);
             var list = [preferred];
 
             for (var i = 0; i < MIRRORS.length; i++) {
@@ -9447,34 +9448,45 @@
             return list;
         }
 
-        /** post — объект формы: jQuery отправит его как x-www-form-urlencoded. */
+        /** post — об'єкт форми: jQuery відправить його як x-www-form-urlencoded. */
         function request(net, url, timeout, ok, fail, post) {
             net.timeout(timeout);
             net.silent(url, ok, fail, post);
         }
 
         /**
-         * Запрос к API Shikimori с перебором зеркал.
-         * На 404/422/429 зеркала не перебираем: ответ осмысленный, другой домен его не изменит.
+         * Запит до API Shikimori з перебором дзеркал.
+         * На 404/422 дзеркала не перебираємо: відповідь осмислена, інший домен її не змінить.
          */
         function shikimori(net, path, ok, fail, post) {
             var list = mirrorList();
             var index = 0;
 
+            function next(xhr) {
+                if (aliveMirror === list[index]) aliveMirror = '';
+                index++;
+
+                if (index < list.length) attempt();
+                else fail(xhr);
+            }
+
             function attempt() {
                 var host = list[index];
+                var timeout = index < list.length - 1 ? 8000 : 15000;
 
-                request(net, 'https://' + host + path, 15000, function (json) {
+                request(net, 'https://' + host + path, timeout, function (json) {
+                    // Якщо дзеркало повернуло HTML-заглушку або порожню відповідь замість JSON — пробуємо наступне.
+                    if (!json || typeof json !== 'object') {
+                        return next({ status: 0, responseText: typeof json === 'string' ? json : '' });
+                    }
+
                     aliveMirror = host;
                     ok(json, host);
                 }, function (xhr) {
                     var status = xhr && xhr.status;
-                    // 429 — лимит запросов по IP: другое зеркало того же сервера не поможет.
-                    var retry = !status || status === 403 || status >= 500;
+                    var retry = !status || status === 403 || status === 408 || status === 429 || status >= 500;
 
-                    index++;
-
-                    if (retry && index < list.length) attempt();
+                    if (retry) next(xhr);
                     else fail(xhr);
                 }, post);
             }
@@ -9708,14 +9720,21 @@
 
             if (!ids.length) return done();
 
-            shikimori(net, '/api/graphql', function (json) {
+            shikimori(net, '/api/graphql', function (json, host) {
                 var found = json && json.data && isArray(json.data.animes) ? json.data.animes : [];
 
                 for (var j = 0; j < found.length; j++) {
                     var anime = found[j];
                     var url = anime && anime.poster && anime.poster.mainAltUrl;
+                    var resolved = '';
 
-                    if (anime && anime.id) posters[anime.id] = typeof url === 'string' && /^https?:\/\//.test(url) ? url : '';
+                    if (typeof url === 'string') {
+                        if (/^https?:\/\//.test(url)) resolved = url;
+                        else if (url.indexOf('//') === 0) resolved = 'https:' + url;
+                        else if (url.charAt(0) === '/' && host) resolved = 'https://' + host + url;
+                    }
+
+                    if (anime && anime.id) posters[anime.id] = resolved;
                 }
 
                 // Не вернулся — значит, постера нет; не спрашиваем снова.
