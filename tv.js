@@ -120,10 +120,10 @@
             be: 'Памер фону карткі'
         },
         tv_setting_card_bg_mode_descr: {
-            ru: 'На весь экран или компактный в правом верхнем углу с плавным затуханием краёв',
-            uk: 'На весь екран або компактний у правому верхньому куті з плавним згасанням країв',
-            en: 'Full screen or compact in the top-right corner with smooth edge fade',
-            be: 'На ўвесь экран або кампактны ў правым верхнім куце з плаўным згасаннем краёў'
+            ru: 'На весь экран или компактный в правом верхнем углу (карточки и Hero-блоки)',
+            uk: 'На весь екран або компактний у правому верхньому куті (картки та Hero-блоки)',
+            en: 'Full screen or compact in the top-right corner (cards and Hero blocks)',
+            be: 'На ўвесь экран або кампактны ў правым верхнім куце (карткі і Hero-блокі)'
         },
         tv_card_bg_full: {
             ru: 'На весь экран',
@@ -132,16 +132,10 @@
             be: 'На ўвесь экран'
         },
         tv_card_bg_compact: {
-            ru: 'Компактный (увеличенный +15%)',
-            uk: 'Компактний (збільшений +15%)',
-            en: 'Compact (larger +15%)',
-            be: 'Кампактны (павялічаны +15%)'
-        },
-        tv_card_bg_compact_center: {
-            ru: 'Компактный (с отступом сверху)',
-            uk: 'Компактний (з відступом зверху)',
-            en: 'Compact (top offset, centered)',
-            be: 'Кампактны (з водступам зверху)'
+            ru: 'Компактный',
+            uk: 'Компактний',
+            en: 'Compact',
+            be: 'Кампактны'
         },
         tv_setting_show_logo: {
             ru: 'Логотип вместо названия',
@@ -10783,10 +10777,7 @@
         $start.addClass('tv-card');
         var cardBgMode = String(Lampa.Storage.value('tv_card_bg_mode', 'full') || 'full');
         var isCompactBg = cardBgMode === 'compact' || cardBgMode === 'compact_center';
-        var isCompactCenter = cardBgMode === 'compact_center';
-        $activityRoot
-            .toggleClass('tv-card-bg--compact', isCompactBg)
-            .toggleClass('tv-card-bg--compact-center', isCompactCenter);
+        $activityRoot.toggleClass('tv-card-bg--compact', isCompactBg);
         var $bgEl = $activityRoot.find('.full-start__background').addClass('tv-card__background');
         if (!$activityRoot.find('.tv-card__scrim').length) {
             var $scrim = $('<div class="tv-card__scrim"><div class="tv-card__scrim-x"></div><div class="tv-card__scrim-y"></div><div class="tv-card__scrim-corner"></div></div>');
@@ -11475,9 +11466,7 @@
         var compactResizeTimer = null;
         var bgTrailer = null;
 
-        // Розрахунок меж компактного фону:
-        // compact — збільшений (+15%), притиснутий до верхнього краю;
-        // compact_center — з відступом зверху та вертикальним центруванням відносно логотипа й оцінок
+        // Розрахунок меж компактного фону (+15%, у правому верхньому куті з плавним згасанням)
         function syncCompactBgBounds() {
             if (!isCompactBg || cardDestroyed) return;
             var rootEl = $activityRoot[0];
@@ -11491,9 +11480,8 @@
                 var winH = window.innerHeight || 720;
                 var baseFont = parseFloat($('body').css('font-size')) || 16;
 
-                // Лівий край: у compact трохи ширше (+15% до площі), у compact_center за ~13% до кінця логотипа
-                var leftRatio = isCompactCenter ? 0.85 : 0.78;
-                var leftPx = Math.round(rootW * (isCompactCenter ? 0.24 : 0.21));
+                // Лівий край: за ~22% до правого краю логотипа / заголовка (+15% до площі)
+                var leftPx = Math.round(rootW * 0.21);
                 var logoEl = $start.find('.tv-title-logo')[0];
                 var titleEl = $start.find('.full-start-new__title')[0];
                 var brandRect = null;
@@ -11517,37 +11505,23 @@
                 if (brandRect && brandRect.width > 20) {
                     var relLeft = Math.max(0, brandRect.left - rootRect.left);
                     var effW = Math.min(brandRect.width, rootW * 0.44);
-                    leftPx = Math.round(relLeft + effW * leftRatio);
+                    leftPx = Math.round(relLeft + effW * 0.78);
                 }
-                leftPx = Math.max(Math.round(rootW * 0.11), Math.min(Math.round(rootW * (isCompactCenter ? 0.39 : 0.36)), leftPx));
+                leftPx = Math.max(Math.round(rootW * 0.11), Math.min(Math.round(rootW * 0.36), leftPx));
 
+                // Нижній край: із запасом під ряд оцінок (+15% для більшої площі)
                 var metaEl = $start.find('.tv-card-meta')[0];
                 var metaBottom = (metaEl && metaEl.getBoundingClientRect) ? metaEl.getBoundingClientRect().bottom : (winH * 0.48);
-
-                if (isCompactCenter) {
-                    // Варіант 2: відступ зверху під шапкою + центрування горизонту на рівні логотипа й оцінок
-                    var topViewportPx = Math.round(Math.max(baseFont * 3.8, winH * 0.08));
-                    var topCssPx = Math.round(topViewportPx - rootRect.top);
-                    var desiredBottom = Math.max(metaBottom + baseFont * 7.2, winH * 0.70);
-                    var centerHeightPx = Math.round(desiredBottom - topViewportPx);
-                    centerHeightPx = Math.max(Math.round(winH * 0.56), Math.min(Math.round(winH * 0.76), centerHeightPx));
-
-                    rootEl.style.setProperty('--tv-compact-bg-top', topCssPx + 'px');
-                    rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
-                    rootEl.style.setProperty('--tv-compact-bg-height', centerHeightPx + 'px');
-                } else {
-                    // Варіант 1: збільшений (+15%), щоб видима частина впевнено діставала під ряд оцінок
-                    var curBgEl = $activityRoot.find('.full-start__background')[0];
-                    var bgTop = (curBgEl && curBgEl.getBoundingClientRect) ? curBgEl.getBoundingClientRect().top : (rootRect.top - baseFont * 5.5);
-                    var heightPx = Math.round(winH * 0.68);
-                    if (metaBottom > bgTop + 100) {
-                        heightPx = Math.round(((metaBottom - bgTop) + baseFont * 5.2) * 1.15);
-                    }
-                    heightPx = Math.max(Math.round(winH * 0.56), Math.min(Math.round(winH * 0.80), heightPx));
-
-                    rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
-                    rootEl.style.setProperty('--tv-compact-bg-height', heightPx + 'px');
+                var curBgEl = $activityRoot.find('.full-start__background')[0];
+                var bgTop = (curBgEl && curBgEl.getBoundingClientRect) ? curBgEl.getBoundingClientRect().top : (rootRect.top - baseFont * 5.5);
+                var heightPx = Math.round(winH * 0.68);
+                if (metaBottom > bgTop + 100) {
+                    heightPx = Math.round(((metaBottom - bgTop) + baseFont * 5.2) * 1.15);
                 }
+                heightPx = Math.max(Math.round(winH * 0.56), Math.min(Math.round(winH * 0.80), heightPx));
+
+                rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
+                rootEl.style.setProperty('--tv-compact-bg-height', heightPx + 'px');
 
                 if (bgTrailer && typeof bgTrailer.resize === 'function') bgTrailer.resize();
             } catch (errBounds) {}
@@ -17162,12 +17136,17 @@
                     '<div class="tv-home-hero__desc"></div>' +
                 '</div>';
 
+            var isHomeCompactBg = function () {
+                var v = String(Lampa.Storage.value('tv_card_bg_mode', 'full') || 'full');
+                return v === 'compact' || v === 'compact_center';
+            };
             var $root = $(
-                '<div class="tv-home tv-home--size-' + HomeSections.getCardSize() + (isExtended ? ' tv-home--extended' : '') + (isShikimoriMode ? ' tv-home--shikimori' : '') + '">' +
+                '<div class="tv-home tv-home--size-' + HomeSections.getCardSize() + (isExtended ? ' tv-home--extended' : '') + (isShikimoriMode ? ' tv-home--shikimori' : '') + (isHomeCompactBg() ? ' tv-home--compact-bg' : '') + '">' +
                     '<div class="tv-home__bg">' +
                         '<img class="tv-home__bg-img" alt="" />' +
                         '<div class="tv-home__bg-grad-x"></div>' +
                         '<div class="tv-home__bg-grad-y"></div>' +
+                        '<div class="tv-home__bg-corner"></div>' +
                     '</div>' +
                     (isExtended ? heroMarkup : '') +
                     '<div class="tv-home__viewport">' +
@@ -17190,6 +17169,76 @@
             var $heroMeta = $hero.find('.tv-home-hero__meta');
             var $heroDesc = $hero.find('.tv-home-hero__desc');
             var $rowsWrap = $root.find('.tv-home__rows');
+            var homeCompactResizeTimer = null;
+
+            // Синхронізація меж компактного фону в Hero-блоці (той самий розмір і згасання, що й на сторінці картки)
+            function syncHomeCompactBgBounds() {
+                if (destroyed) return;
+                var compactOn = isHomeCompactBg();
+                $root.toggleClass('tv-home--compact-bg', compactOn);
+                if (!compactOn) return;
+                if ((window.innerWidth || 1280) <= 767) return;
+
+                var rootEl = $root[0];
+                if (!rootEl || !rootEl.getBoundingClientRect) return;
+
+                try {
+                    var rootRect = rootEl.getBoundingClientRect();
+                    var rootW = rootRect.width || window.innerWidth || 1280;
+                    var winH = window.innerHeight || 720;
+                    var baseFont = parseFloat($('body').css('font-size')) || 16;
+
+                    var leftPx = Math.round(rootW * 0.21);
+                    var logoEl = $heroLogo[0];
+                    var titleEl = $heroTitle[0];
+                    var brandRect = null;
+
+                    if (logoEl && !$heroLogo.hasClass('hide') && logoEl.getBoundingClientRect) {
+                        var lr = logoEl.getBoundingClientRect();
+                        if (lr.width > 20) brandRect = lr;
+                    }
+                    if (!brandRect && titleEl && titleEl.getBoundingClientRect) {
+                        if (document.createRange && titleEl.firstChild) {
+                            try {
+                                var rng = document.createRange();
+                                rng.selectNodeContents(titleEl);
+                                var tr = rng.getBoundingClientRect();
+                                if (tr && tr.width > 20) brandRect = tr;
+                            } catch (eRng) {}
+                        }
+                        if (!brandRect) brandRect = titleEl.getBoundingClientRect();
+                    }
+
+                    if (brandRect && brandRect.width > 20) {
+                        var relLeft = Math.max(0, brandRect.left - rootRect.left);
+                        var effW = Math.min(brandRect.width, rootW * 0.44);
+                        leftPx = Math.round(relLeft + effW * 0.78);
+                    }
+                    leftPx = Math.max(Math.round(rootW * 0.11), Math.min(Math.round(rootW * 0.36), leftPx));
+
+                    var metaEl = $heroMeta[0];
+                    var heroEl = $hero[0];
+                    var metaBottom = (metaEl && metaEl.getBoundingClientRect) ? metaEl.getBoundingClientRect().bottom : (winH * 0.44);
+                    var heroBottom = (heroEl && heroEl.getBoundingClientRect) ? heroEl.getBoundingClientRect().bottom : metaBottom;
+                    var bgTop = rootRect.top || 0;
+                    var targetBottom = Math.max(metaBottom + baseFont * 5.2, heroBottom + baseFont * 2.4);
+                    var heightPx = Math.round(winH * 0.64);
+                    if (targetBottom > bgTop + 120) {
+                        heightPx = Math.round((targetBottom - bgTop) * 1.15);
+                    }
+                    heightPx = Math.max(Math.round(winH * 0.56), Math.min(Math.round(winH * 0.76), heightPx));
+
+                    rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
+                    rootEl.style.setProperty('--tv-compact-bg-height', heightPx + 'px');
+                } catch (errHomeBounds) {}
+            }
+
+            function onHomeCompactResize() {
+                if (destroyed) return;
+                clearTimeout(homeCompactResizeTimer);
+                homeCompactResizeTimer = setTimeout(syncHomeCompactBgBounds, 80);
+            }
+            $(window).on('resize', onHomeCompactResize);
 
             function stopCarousel() {
                 if (carouselTimer) {
@@ -17430,6 +17479,7 @@
                         if (destroyed || mySeq !== heroSeq) return;
                         $heroLogo.addClass('is-visible');
                         $heroTitle.addClass('is-hidden');
+                        syncHomeCompactBgBounds();
                     });
                 }, function () {});
             }
@@ -17568,6 +17618,7 @@
                     heroDescText = shikiAnime.name;
                 }
                 $heroDesc.text(heroDescText);
+                syncHomeCompactBgBounds();
 
                 // 5. Негайний фон із картки + дебаунс на TMDB /images (лише для числового TMDB id)
                 var hasNumericTmdbId = (typeof card.id === 'number' || /^\d+$/.test(String(card.id || '')));
@@ -18914,6 +18965,7 @@
                 paused = false;
                 $('body').addClass('tv-home-active');
                 HomeSections.applyCardSizeClass($root);
+                syncHomeCompactBgBounds();
                 showShikimoriFilterButton();
 
                 if (isShikimoriMode) {
@@ -19102,6 +19154,9 @@
                 if (isShikimoriMode) {
                     $(window).off('resize', onShikiWindowResize);
                 }
+                clearTimeout(homeCompactResizeTimer);
+                homeCompactResizeTimer = null;
+                $(window).off('resize', onHomeCompactResize);
                 if (heroDebounceTimer) {
                     clearTimeout(heroDebounceTimer);
                     heroDebounceTimer = null;
@@ -19795,6 +19850,11 @@
             onChange: markSettingsDirty
         });
 
+        // Міграція старого тестового значення compact_center -> compact
+        if (String(Lampa.Storage.value('tv_card_bg_mode', 'full') || '') === 'compact_center') {
+            Lampa.Storage.set('tv_card_bg_mode', 'compact');
+        }
+
         Lampa.SettingsApi.addParam({
             component: PLUGIN_ID,
             param: {
@@ -19802,8 +19862,7 @@
                 type: 'select',
                 values: {
                     full: t('tv_card_bg_full'),
-                    compact: t('tv_card_bg_compact'),
-                    compact_center: t('tv_card_bg_compact_center')
+                    compact: t('tv_card_bg_compact')
                 },
                 'default': 'full'
             },
@@ -20137,13 +20196,6 @@
             '.tv-card-bg--compact .tv-card__scrim-y{background:-webkit-linear-gradient(top,rgba(17,18,20,.40) 0%,rgba(17,18,20,0) 16%,rgba(17,18,20,0) 56%,rgba(17,18,20,.30) 72%,rgba(17,18,20,.76) 85%,rgba(17,18,20,.96) 94%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.40) 0%,rgba(17,18,20,0) 16%,rgba(17,18,20,0) 56%,rgba(17,18,20,.30) 72%,rgba(17,18,20,.76) 85%,rgba(17,18,20,.96) 94%,#111214 100%)}' +
             '.tv-card-bg--compact .tv-card__scrim-corner{display:block;background:-webkit-radial-gradient(0% 100%,ellipse,rgba(17,18,20,1) 0%,rgba(17,18,20,.72) 34%,rgba(17,18,20,.22) 58%,rgba(17,18,20,0) 80%);background:radial-gradient(ellipse 58% 58% at 0% 100%,#111214 0%,rgba(17,18,20,.72) 34%,rgba(17,18,20,.22) 58%,rgba(17,18,20,0) 80%)}' +
 
-            /* Варіант 2: компактний із відступом зверху та вертикальним центруванням горизонту */
-            '.tv-card-bg--compact-center .full-start__background.tv-card__background{top:var(--tv-compact-bg-top,-1em) !important;left:var(--tv-compact-bg-left,24%) !important;width:calc(100% - var(--tv-compact-bg-left,24%)) !important;height:var(--tv-compact-bg-height,64vh) !important;object-position:center center}' +
-            '.tv-card-bg--compact-center .tv-bg-trailer{top:var(--tv-compact-bg-top,-1em);left:var(--tv-compact-bg-left,24%);width:calc(100% - var(--tv-compact-bg-left,24%));height:var(--tv-compact-bg-height,64vh)}' +
-            '.tv-card-bg--compact-center .tv-card__scrim{top:calc(var(--tv-compact-bg-top,-1em) - 2px);left:calc(var(--tv-compact-bg-left,24%) - 2px);width:calc(100% - var(--tv-compact-bg-left,24%) + 4px);height:calc(var(--tv-compact-bg-height,64vh) + 4px)}' +
-            '.tv-card-bg--compact-center .tv-card__scrim-y{background:-webkit-linear-gradient(top,#111214 0%,rgba(17,18,20,.96) 5%,rgba(17,18,20,.70) 15%,rgba(17,18,20,.24) 27%,rgba(17,18,20,0) 40%,rgba(17,18,20,0) 60%,rgba(17,18,20,.32) 74%,rgba(17,18,20,.78) 87%,rgba(17,18,20,.97) 95%,#111214 100%);background:linear-gradient(180deg,#111214 0%,rgba(17,18,20,.96) 5%,rgba(17,18,20,.70) 15%,rgba(17,18,20,.24) 27%,rgba(17,18,20,0) 40%,rgba(17,18,20,0) 60%,rgba(17,18,20,.32) 74%,rgba(17,18,20,.78) 87%,rgba(17,18,20,.97) 95%,#111214 100%)}' +
-            '.tv-card-bg--compact-center .tv-card__scrim-corner{display:block;background:radial-gradient(ellipse 56% 52% at 0% 100%,#111214 0%,rgba(17,18,20,.72) 34%,rgba(17,18,20,0) 76%),radial-gradient(ellipse 52% 46% at 0% 0%,#111214 0%,rgba(17,18,20,.68) 32%,rgba(17,18,20,0) 74%)}' +
-
             /* --- Hero Layout (Netflix Card — Figma 181:3460) --- */
             '.full-start-new.tv-card{position:relative;z-index:2;padding:0;margin-bottom:.6em}' +
             '.full-start-new.tv-card .full-start-new__body{min-height:66vh;padding:1.4em 3.2em 2.2em 3.2em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:end;-webkit-align-items:flex-end;align-items:flex-end;box-sizing:border-box}' +
@@ -20360,6 +20412,12 @@
             '.tv-home__bg-img.is-fading{opacity:0 !important}' +
             '.tv-home__bg-grad-x{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(left,rgba(13,14,17,.96) 0%,rgba(13,14,17,.72) 38%,rgba(13,14,17,.14) 78%,rgba(13,14,17,.04) 100%);background:linear-gradient(90deg,rgba(13,14,17,.96) 0%,rgba(13,14,17,.72) 38%,rgba(13,14,17,.14) 78%,rgba(13,14,17,.04) 100%)}' +
             '.tv-home__bg-grad-y{position:absolute;top:0;left:0;right:0;bottom:0;background:-webkit-linear-gradient(top,rgba(13,14,17,.58) 0%,rgba(13,14,17,.08) 32%,rgba(13,14,17,.86) 80%,#0d0e11 100%);background:linear-gradient(180deg,rgba(13,14,17,.58) 0%,rgba(13,14,17,.08) 32%,rgba(13,14,17,.86) 80%,#0d0e11 100%)}' +
+            '.tv-home__bg-corner{display:none;position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none}' +
+            /* Компактний фон у Hero-блоках головної / категорій / Shikimori */
+            '.tv-home--compact-bg:not(.tv-home--scrolled) .tv-home__bg{left:var(--tv-compact-bg-left,22%);right:auto;width:calc(100% - var(--tv-compact-bg-left,22%));height:var(--tv-compact-bg-height,64vh)}' +
+            '.tv-home--compact-bg:not(.tv-home--scrolled) .tv-home__bg-grad-x{background:-webkit-linear-gradient(left,#0d0e11 0%,rgba(13,14,17,.98) 4%,rgba(13,14,17,.80) 13%,rgba(13,14,17,.42) 26%,rgba(13,14,17,.14) 42%,rgba(13,14,17,0) 60%);background:linear-gradient(90deg,#0d0e11 0%,rgba(13,14,17,.98) 4%,rgba(13,14,17,.80) 13%,rgba(13,14,17,.42) 26%,rgba(13,14,17,.14) 42%,rgba(13,14,17,0) 60%)}' +
+            '.tv-home--compact-bg:not(.tv-home--scrolled) .tv-home__bg-grad-y{background:-webkit-linear-gradient(top,rgba(13,14,17,.40) 0%,rgba(13,14,17,0) 16%,rgba(13,14,17,0) 56%,rgba(13,14,17,.30) 72%,rgba(13,14,17,.76) 85%,rgba(13,14,17,.96) 94%,#0d0e11 100%);background:linear-gradient(180deg,rgba(13,14,17,.40) 0%,rgba(13,14,17,0) 16%,rgba(13,14,17,0) 56%,rgba(13,14,17,.30) 72%,rgba(13,14,17,.76) 85%,rgba(13,14,17,.96) 94%,#0d0e11 100%)}' +
+            '.tv-home--compact-bg:not(.tv-home--scrolled) .tv-home__bg-corner{display:block;background:-webkit-radial-gradient(0% 100%,ellipse,rgba(13,14,17,1) 0%,rgba(13,14,17,.72) 34%,rgba(13,14,17,.22) 58%,rgba(13,14,17,0) 80%);background:radial-gradient(ellipse 58% 58% at 0% 100%,#0d0e11 0%,rgba(13,14,17,.72) 34%,rgba(13,14,17,.22) 58%,rgba(13,14,17,0) 80%)}' +
             '.tv-home__viewport{position:relative;z-index:2;width:100%;height:100%;overflow:hidden}' +
             '.tv-home__scroll{position:relative;padding:4.6em 0 8em 0;-webkit-transition:-webkit-transform .34s cubic-bezier(.22,1,.36,1);transition:transform .34s cubic-bezier(.22,1,.36,1)}' +
             '.tv-home--extended{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column}' +
@@ -20481,7 +20539,8 @@
             '.tv-series-choice__cards .scroll__content{padding:.4em 1.2em}' +
             '.tv-ep-card{width:14.2em}' +
             '.full-start-new.tv-card .full-start-new__body{height:auto;min-height:0;padding:4.6em 1.2em 1.8em 1.2em}' +
-            '.tv-card-bg--compact .full-start__background.tv-card__background,.tv-card-bg--compact .tv-bg-trailer,.tv-card-bg--compact .tv-card__scrim,.tv-card-bg--compact-center .full-start__background.tv-card__background,.tv-card-bg--compact-center .tv-bg-trailer,.tv-card-bg--compact-center .tv-card__scrim{top:-5.5em !important;left:0 !important;width:100% !important;height:55vh !important}' +
+            '.tv-card-bg--compact .full-start__background.tv-card__background,.tv-card-bg--compact .tv-bg-trailer,.tv-card-bg--compact .tv-card__scrim{top:-5.5em !important;left:0 !important;width:100% !important;height:55vh !important}' +
+            '.tv-home--compact-bg:not(.tv-home--scrolled) .tv-home__bg{left:0 !important;width:100% !important;height:55vh !important}' +
             '.full-start-new.tv-card .full-start-new__title{font-size:2.3em}' +
             '.full-start-new.tv-card .tv-hero__columns{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;gap:1.5em}' +
             '.tv-hero__left{padding-right:0;width:100%;max-width:100%}' +
