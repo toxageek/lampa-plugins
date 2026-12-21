@@ -108,10 +108,22 @@
             be: 'Фонавы трэйлер у картцы'
         },
         tv_setting_bg_trailer_descr: {
-            ru: 'Автозапуск последнего трейлера из TMDB без звука на фоне после загрузки карточки',
-            uk: 'Автозапуск останнього трейлера з TMDB без звуку на фоні після завантаження картки',
-            en: 'Auto-play the latest TMDB trailer muted in the background after page load',
-            be: 'Аўтазапуск апошняга трэйлера з TMDB без гуку на фоне пасля загрузкі карткі'
+            ru: 'Автозапуск последнего трейлера из TMDB на фоне после загрузки карточки',
+            uk: 'Автозапуск останнього трейлера з TMDB на фоні після завантаження картки',
+            en: 'Auto-play the latest TMDB trailer in the background after page load',
+            be: 'Аўтазапуск апошняга трэйлера з TMDB на фоне пасля загрузкі карткі'
+        },
+        tv_setting_bg_trailer_volume: {
+            ru: 'Громкость фонового трейлера',
+            uk: 'Гучність фонового трейлера',
+            en: 'Background trailer volume',
+            be: 'Гучнасць фонавага трэйлера'
+        },
+        tv_setting_bg_trailer_volume_descr: {
+            ru: 'Уровень звука при автозапуске трейлера на странице фильма (0% — без звука)',
+            uk: 'Рівень звуку при автозапуску трейлера на сторінці фільму (0% — без звуку)',
+            en: 'Audio volume for background trailer playback (0% — muted)',
+            be: 'Узровень гуку пры аўтазапуску трэйлера на старонцы фільма (0% — без гуку)'
         },
         tv_setting_card_bg_mode: {
             ru: 'Размер фона карточки',
@@ -8391,16 +8403,24 @@
 
     var ytBridgeSeq = 0;
 
-    function getYouTubeBridgeUrl(bridgeId, videoId, startSec) {
+    function getTrailerVolume() {
+        var raw = parseInt(Lampa.Storage.value('tv_bg_trailer_volume', '0'), 10);
+        if (isNaN(raw)) return 0;
+        return Math.max(0, Math.min(100, Math.round(raw / 10) * 10));
+    }
+
+    function getYouTubeBridgeUrl(bridgeId, videoId, startSec, volume) {
         var base = (Lampa.Manifest && Lampa.Manifest.github_lampa) ? String(Lampa.Manifest.github_lampa) : 'https://yumata.github.io/lampa/';
         if (base.charAt(base.length - 1) !== '/') base += '/';
         if (window.location && window.location.protocol === 'https:' && base.indexOf('http://') === 0) {
             base = 'https://yumata.github.io/lampa/';
         }
+        // Для 0% вмикаємо mute=1, для 10–100% передаємо mute=0 (міст youtube.html не має команди unMute)
+        var muteFlag = (typeof volume === 'number' && volume > 0) ? 0 : 1;
         return base + 'youtube.html' +
             '?bridgeId=' + encodeURIComponent(bridgeId) +
             '&videoId=' + encodeURIComponent(videoId) +
-            '&autoplay=1&controls=0&mute=1&start=' + (startSec || 0);
+            '&autoplay=1&controls=0&mute=' + muteFlag + '&start=' + (startSec || 0);
     }
 
     /* ------------------------------------------------------------------ *
@@ -9262,6 +9282,7 @@
         function stopAndRestorePoster(markFinished) {
             clearTimeout(startTimer);
             if (markFinished) finished = true;
+            if (frameEl) postToBridge('setVolume', { volume: 0 });
             getBgEl().removeClass('tv-bg--hidden');
             notifyVisible(false);
             cleanupCurrentPlayer();
@@ -9277,6 +9298,7 @@
             }
             if (frameEl) {
                 isPausedByScroll = true;
+                postToBridge('setVolume', { volume: 0 });
                 postToBridge('pause');
             }
         }
@@ -9303,6 +9325,8 @@
                 }
                 if ($layer) $layer.removeClass('tv-bg-trailer--paused').addClass('tv-bg-trailer--visible');
                 getBgEl().addClass('tv-bg--hidden');
+                // Вмикаємо обрану гучність у момент проявлення трейлера
+                postToBridge('setVolume', { volume: getTrailerVolume() });
                 notifyVisible(true);
             }, delayMs);
         }
@@ -9310,7 +9334,7 @@
         function handlePlayingState() {
             isPlaying = true;
             clearTimeout(watchdogTimer);
-            postToBridge('setVolume', { volume: 0 });
+            postToBridge('setVolume', { volume: isVisiblyShown ? getTrailerVolume() : 0 });
 
             if (!isStillActiveAndTop()) {
                 pauseForScroll();
@@ -9318,7 +9342,7 @@
             }
 
             if (!isVisiblyShown) {
-                // Ждём, пока YouTube сам скроет центральную иконку паузы/воспроизведения (~4.5с), и только потом проявляем видео
+                // Чекаємо, поки YouTube приховає центральну іконку паузи (~4.5с), і лише потім проявляємо відео та звук
                 scheduleReveal(HUD_HIDE_DELAY_MS);
             }
         }
@@ -9407,7 +9431,7 @@
                 bridgeW: bridgeW,
                 bridgeH: bridgeH,
                 innerW: bridgeW * 2,
-                innerH: (bridgeH + 260) * 2,
+                innerH: (bridgeH + 600) * 2,
                 scale: scale
             };
         }
@@ -9455,7 +9479,7 @@
 
             $layer.find('.tv-bg-trailer__wrap')[0].appendChild(iframe);
             applyFrameSize(false);
-            iframe.src = getYouTubeBridgeUrl(bridgeId, currentVideo.id, START_OFFSET);
+            iframe.src = getYouTubeBridgeUrl(bridgeId, currentVideo.id, START_OFFSET, getTrailerVolume());
 
             // Если видео не начало играть за 8 сек (напр. заблокировано/не грузится) — пробуем следующий трейлер
             clearTimeout(watchdogTimer);
@@ -19357,6 +19381,7 @@
         var STATIC_KEYS = [
             'tv_show_logo',
             'tv_bg_trailer',
+            'tv_bg_trailer_volume',
             'tv_card_bg_mode',
             'tv_show_imdb',
             'tv_show_shikimori',
@@ -19675,11 +19700,12 @@
         Lampa.Params.select('tv_filmix_token', '', '');
         Lampa.Params.select('tv_filmix_proxy', DEFAULT_PROXY, '');
 
-        // Главный единый пункт плагина в меню настроек Lampa
+        // Головний єдиний пункт плагіна — першим у меню налаштувань Lampa
         Lampa.SettingsApi.addComponent({
             component: PLUGIN_ID,
             name: t('tv_settings_title'),
-            icon: SVG.settings
+            icon: SVG.settings,
+            before: 'account'
         });
 
         // Шаблоны подразделов (не добавляются в главный список SettingsApi — открываются из TV)
@@ -19850,6 +19876,33 @@
             onChange: markSettingsDirty
         });
 
+        Lampa.SettingsApi.addParam({
+            component: PLUGIN_ID,
+            param: {
+                name: 'tv_bg_trailer_volume',
+                type: 'select',
+                values: {
+                    '0': '0%',
+                    '10': '10%',
+                    '20': '20%',
+                    '30': '30%',
+                    '40': '40%',
+                    '50': '50%',
+                    '60': '60%',
+                    '70': '70%',
+                    '80': '80%',
+                    '90': '90%',
+                    '100': '100%'
+                },
+                'default': '0'
+            },
+            field: {
+                name: t('tv_setting_bg_trailer_volume'),
+                description: t('tv_setting_bg_trailer_volume_descr')
+            },
+            onChange: markSettingsDirty
+        });
+
         // Міграція старого тестового значення compact_center -> compact
         if (String(Lampa.Storage.value('tv_card_bg_mode', 'full') || '') === 'compact_center') {
             Lampa.Storage.set('tv_card_bg_mode', 'compact');
@@ -19982,9 +20035,20 @@
             }
         });
 
-        // --- Обработчики подраздела Filmix ---
+        // --- Обробники головного меню налаштувань та підрозділу Filmix ---
         Lampa.Settings.listener.follow('open', function (e) {
             try {
+                // Гарантуємо, що «TV інтерфейс» завжди йде першим у списку розділів налаштувань
+                if (e.name === 'main' && e.body) {
+                    var $tvComp = e.body.find('[data-component="' + PLUGIN_ID + '"]').first();
+                    if ($tvComp.length) {
+                        var $parent = $tvComp.parent();
+                        if ($parent.length && $parent.children().first()[0] !== $tvComp[0]) {
+                            $parent.prepend($tvComp);
+                        }
+                    }
+                    return;
+                }
                 if (e.name !== 'tv_plugin_filmix') return;
 
                 Filmix.renderProfileBox();
