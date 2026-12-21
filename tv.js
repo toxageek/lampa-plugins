@@ -132,10 +132,16 @@
             be: 'На ўвесь экран'
         },
         tv_card_bg_compact: {
-            ru: 'Компактный (правый верхний угол)',
-            uk: 'Компактний (правий верхній кут)',
-            en: 'Compact (top-right corner)',
-            be: 'Кампактны (правы верхні кут)'
+            ru: 'Компактный (увеличенный +15%)',
+            uk: 'Компактний (збільшений +15%)',
+            en: 'Compact (larger +15%)',
+            be: 'Кампактны (павялічаны +15%)'
+        },
+        tv_card_bg_compact_center: {
+            ru: 'Компактный (с отступом сверху)',
+            uk: 'Компактний (з відступом зверху)',
+            en: 'Compact (top offset, centered)',
+            be: 'Кампактны (з водступам зверху)'
         },
         tv_setting_show_logo: {
             ru: 'Логотип вместо названия',
@@ -736,6 +742,18 @@
             uk: 'Відкрити сторінку Онлайн',
             en: 'Open Online page',
             be: 'Адкрыць старонку Онлайн'
+        },
+        tv_online_settings_title: {
+            ru: 'Настройки',
+            uk: 'Налаштування',
+            en: 'Settings',
+            be: 'Налады'
+        },
+        tv_online_menu_search: {
+            ru: 'Поиск',
+            uk: 'Пошук',
+            en: 'Search',
+            be: 'Пошук'
         },
         tv_filmix_video: {
             ru: 'Видео',
@@ -3659,7 +3677,7 @@
                 return list;
             }
 
-            function updateProviderSortUI() {
+            function buildProviderSortItems() {
                 var list = getAvailableProviders();
                 var sortItems = [];
                 for (var i = 0; i < list.length; i++) {
@@ -3676,7 +3694,23 @@
                     if (pDescr && pDescr !== 'tv_src_descr_' + pid) entry.subtitle = escapeHtml(pDescr);
                     sortItems.push(entry);
                 }
+                return sortItems;
+            }
 
+            function switchActiveProvider(newProviderId) {
+                if (!newProviderId || newProviderId === activeProvider) return;
+                activeProvider = newProviderId;
+                parsedPost = null;
+                choice.movie_voice = -1;
+                if (object.movie && object.movie.id) {
+                    saveChoice(object.movie.id, { provider: activeProvider });
+                }
+                updateProviderSortUI();
+                self.search();
+            }
+
+            function updateProviderSortUI() {
+                var sortItems = buildProviderSortItems();
                 var activeLabel = (typeof OnlineProviders !== 'undefined' && OnlineProviders && OnlineProviders.getProviderName)
                     ? OnlineProviders.getProviderName(activeProvider)
                     : t('tv_filmix_name');
@@ -3688,6 +3722,95 @@
                     var $span = $sortBtn.find('span').first();
                     if ($span.length) $span.text(t('tv_sources_btn_label'));
                 }
+            }
+
+            function openOnlineSettingsMenu() {
+                var activeLabel = (typeof OnlineProviders !== 'undefined' && OnlineProviders && OnlineProviders.getProviderName)
+                    ? OnlineProviders.getProviderName(activeProvider)
+                    : t('tv_filmix_name');
+                var curQuery = (!isCurrentFilmix() && typeof OnlineProviders !== 'undefined' && OnlineProviders && OnlineProviders.getClarify(object.movie))
+                    || object.search
+                    || (object.movie && (object.movie.title || object.movie.name))
+                    || '';
+
+                var filterSubParts = [];
+                if (filterItems.season.length && filterItems.season[choice.season]) {
+                    filterSubParts.push(filterItems.season[choice.season]);
+                }
+                if (filterItems.voice.length) {
+                    var isMov = parsedPost && !parsedPost.isSerial;
+                    var vLbl = isMov
+                        ? (choice.movie_voice >= 0 ? filterItems.voice[choice.movie_voice] : t('tv_filmix_all_voices'))
+                        : filterItems.voice[choice.voice];
+                    if (vLbl) filterSubParts.push(vLbl);
+                }
+                if (filterItems.qualityStats.length && choice.quality) {
+                    filterSubParts.push(formatFilterQualityLabel(choice.quality));
+                }
+
+                var items = [
+                    {
+                        title: t('tv_online_menu_search'),
+                        subtitle: escapeHtml(curQuery),
+                        action: 'search'
+                    },
+                    {
+                        title: t('tv_sources_btn_label'),
+                        subtitle: escapeHtml(activeLabel),
+                        action: 'sources'
+                    },
+                    {
+                        title: Lampa.Lang.translate('title_filter'),
+                        subtitle: escapeHtml(filterSubParts.join(' • ')),
+                        action: 'filters'
+                    }
+                ];
+
+                Lampa.Select.show({
+                    title: t('tv_online_settings_title'),
+                    items: items,
+                    onBack: function () {
+                        self.start();
+                    },
+                    onSelect: function (item) {
+                        if (item.action === 'search') {
+                            Lampa.Input.edit({
+                                title: t('tv_online_menu_search'),
+                                value: curQuery,
+                                free: true,
+                                nosave: true
+                            }, function (newVal) {
+                                var trimmed = String(newVal || '').trim();
+                                if (trimmed && trimmed !== String(curQuery).trim()) {
+                                    filter.onSearch(trimmed);
+                                } else {
+                                    self.start();
+                                }
+                            });
+                            return;
+                        }
+                        if (item.action === 'sources') {
+                            Lampa.Select.show({
+                                title: t('tv_sources_btn_label'),
+                                items: buildProviderSortItems(),
+                                onBack: function () {
+                                    openOnlineSettingsMenu();
+                                },
+                                onSelect: function (srcItem) {
+                                    if (srcItem && srcItem.providerId && srcItem.providerId !== activeProvider) {
+                                        switchActiveProvider(srcItem.providerId);
+                                    } else {
+                                        self.start();
+                                    }
+                                }
+                            });
+                            return;
+                        }
+                        if (item.action === 'filters') {
+                            filter.show(Lampa.Lang.translate('title_filter'), 'filter');
+                        }
+                    }
+                });
             }
 
             function hasQualityInStats(stats, qNum) {
@@ -3765,16 +3888,7 @@
                         }
                     } else if (type === 'sort') {
                         Lampa.Select.close();
-                        if (a && a.providerId && a.providerId !== activeProvider) {
-                            activeProvider = a.providerId;
-                            parsedPost = null;
-                            choice.movie_voice = -1;
-                            if (object.movie && object.movie.id) {
-                                saveChoice(object.movie.id, { provider: activeProvider });
-                            }
-                            updateProviderSortUI();
-                            self.search();
-                        }
+                        if (a && a.providerId) switchActiveProvider(a.providerId);
                     }
                 };
 
@@ -4677,7 +4791,7 @@
                     },
                     right: function () {
                         if (Navigator.canmove('right')) Navigator.move('right');
-                        else filter.show(Lampa.Lang.translate('title_filter'), 'filter');
+                        else openOnlineSettingsMenu();
                     },
                     left: function () {
                         if (Navigator.canmove('left')) Navigator.move('left');
@@ -9446,7 +9560,6 @@
         }
         var epScroll = new Lampa.Scroll({ horizontal: true, step: 380, nopadding: true });
         var $html = $('<div class="items-line tv-series-choice">' +
-            '<div class="tv-series-choice__cards"></div>' +
             '<div class="tv-series-choice__header">' +
             '<div class="tv-series-choice__left">' +
             '<div class="tv-series-choice__title">' + escapeHtml(isSerial ? t('tv_episodes_heading') : t('tv_voices_heading')) + '</div>' +
@@ -9458,6 +9571,7 @@
             '<div class="tv-pill tv-pill--fx selector"><span class="tv-pill__fx-ico">' + SVG.filter + '</span><span class="tv-pill__fx-name">' + escapeHtml(t('tv_filmix_name')) + '</span><span class="tv-pill__dot hide">•</span><span class="tv-pill__quality hide"></span></div>' +
             '</div>' +
             '</div>' +
+            '<div class="tv-series-choice__cards"></div>' +
             '</div>');
 
         var $header = $html.find('.tv-series-choice__header');
@@ -9473,7 +9587,7 @@
         var selectedSeasonIdx = 0;
         var selectedVoiceIdx = 0;
         var tmdbSeasonCache = {};
-        var activeRow = 0; // 0 = картки серій/озвучок (верхній ряд), 1 = сезони/дубляж/джерело (нижній ряд)
+        var activeRow = 0; // 0 = сезони/дубляж/джерело (верхній ряд), 1 = картки серій/озвучок (нижній ряд)
         var lastHeaderEl = null;
         var lastCardEl = null;
         var ctrlName = 'tv_series_choice_' + Lampa.Utils.uid(6);
@@ -9594,7 +9708,7 @@
                         var isAct = idx === selectedSeasonIdx;
                         var $tab = $('<div class="tv-season-tab selector' + (isAct ? ' tv-season-tab--active' : '') + '" data-season-idx="' + idx + '">' + escapeHtml(seasonObj.label) + '</div>');
                         $tab.on('hover:focus hover:hover hover:touch', function () {
-                            activeRow = 1;
+                            activeRow = 0;
                             lastHeaderEl = $tab[0];
                             if (callbacks.onActive) callbacks.onActive();
                         }).on('hover:enter', function () {
@@ -9754,7 +9868,7 @@
                 }
 
                 $card.on('hover:focus hover:hover hover:touch', function () {
-                    activeRow = 0;
+                    activeRow = 1;
                     lastCardEl = $card[0];
                     epScroll.update($card, true);
                     if (callbacks.onActive) callbacks.onActive();
@@ -9988,7 +10102,7 @@
                 }
 
                 $card.on('hover:focus hover:hover hover:touch', function () {
-                    activeRow = 0;
+                    activeRow = 1;
                     lastCardEl = $card[0];
                     epScroll.update($card, true);
                     if (callbacks.onActive) callbacks.onActive();
@@ -10129,7 +10243,7 @@
                         }
 
                         $uCard.on('hover:focus hover:hover hover:touch', function () {
-                            activeRow = 0;
+                            activeRow = 1;
                             lastCardEl = $uCard[0];
                             epScroll.update($uCard, true);
                             if (callbacks.onActive) callbacks.onActive();
@@ -10156,10 +10270,10 @@
 
         function refreshControllerCollection() {
             var hasCards = epScroll.body().find('.selector').length > 0;
-            var $targetWrap = (activeRow === 0 && hasCards) ? epScroll.render() : $header;
+            var $targetWrap = (activeRow === 1 && hasCards) ? epScroll.render() : $header;
             var targetEl = null;
 
-            if (activeRow === 0 && hasCards) {
+            if (activeRow === 1 && hasCards) {
                 targetEl = (lastCardEl && document.body.contains(lastCardEl))
                     ? lastCardEl
                     : epScroll.body().find('.selector')[0];
@@ -10264,9 +10378,9 @@
             });
         }
 
-        // Обробники пілюль керування (нижній ряд)
+        // Обробники пілюль керування (верхній ряд)
         $seasonPill.on('hover:focus hover:hover hover:touch', function () {
-            activeRow = 1;
+            activeRow = 0;
             lastHeaderEl = $seasonPill[0];
             if (callbacks.onActive) callbacks.onActive();
         }).on('hover:enter', function () {
@@ -10299,7 +10413,7 @@
         });
 
         $voicePill.on('hover:focus hover:hover hover:touch', function () {
-            activeRow = 1;
+            activeRow = 0;
             lastHeaderEl = $voicePill[0];
             if (callbacks.onActive) callbacks.onActive();
         }).on('hover:enter', function () {
@@ -10361,7 +10475,7 @@
         });
 
         $fxPill.on('hover:focus hover:hover hover:touch', function () {
-            activeRow = 1;
+            activeRow = 0;
             lastHeaderEl = $fxPill[0];
             if (callbacks.onActive) callbacks.onActive();
         }).on('hover:enter', function () {
@@ -10407,7 +10521,7 @@
                     selectedVoiceIdx = vm ? vm.index : 0;
                 }
             } else if (!isSerial && parsed && !parsed.isSerial && parsed.movies && parsed.movies.length) {
-                activeRow = 0;
+                activeRow = 1;
             }
             updatePillsUI();
             renderCards();
@@ -10477,7 +10591,7 @@
                     else if (callbacks.onLeft) callbacks.onLeft();
                 },
                 up: function () {
-                    if (activeRow === 1 && epScroll.body().find('.selector').length) {
+                    if (activeRow === 1) {
                         activeRow = 0;
                         refreshControllerCollection();
                     } else if (callbacks.onUp) {
@@ -10485,7 +10599,7 @@
                     }
                 },
                 down: function () {
-                    if (activeRow === 0 && epScroll.body().find('.selector').length && $header.find('.selector:not(.hide)').length) {
+                    if (activeRow === 0 && epScroll.body().find('.selector').length) {
                         activeRow = 1;
                         refreshControllerCollection();
                     } else if (callbacks.onDown) {
@@ -10637,8 +10751,12 @@
         if (!$start.length) return;
 
         $start.addClass('tv-card');
-        var isCompactBg = String(Lampa.Storage.value('tv_card_bg_mode', 'full') || 'full') === 'compact';
-        $activityRoot.toggleClass('tv-card-bg--compact', isCompactBg);
+        var cardBgMode = String(Lampa.Storage.value('tv_card_bg_mode', 'full') || 'full');
+        var isCompactBg = cardBgMode === 'compact' || cardBgMode === 'compact_center';
+        var isCompactCenter = cardBgMode === 'compact_center';
+        $activityRoot
+            .toggleClass('tv-card-bg--compact', isCompactBg)
+            .toggleClass('tv-card-bg--compact-center', isCompactCenter);
         var $bgEl = $activityRoot.find('.full-start__background').addClass('tv-card__background');
         if (!$activityRoot.find('.tv-card__scrim').length) {
             var $scrim = $('<div class="tv-card__scrim"><div class="tv-card__scrim-x"></div><div class="tv-card__scrim-y"></div><div class="tv-card__scrim-corner"></div></div>');
@@ -11322,7 +11440,9 @@
         var compactResizeTimer = null;
         var bgTrailer = null;
 
-        // Розрахунок меж компактного фону (лівий край за ~13% до кінця логотипа, нижній — під рядом з оцінкою)
+        // Розрахунок меж компактного фону:
+        // compact — збільшений (+15%), притиснутий до верхнього краю;
+        // compact_center — з відступом зверху та вертикальним центруванням відносно логотипа й оцінок
         function syncCompactBgBounds() {
             if (!isCompactBg || cardDestroyed) return;
             var rootEl = $activityRoot[0];
@@ -11336,8 +11456,9 @@
                 var winH = window.innerHeight || 720;
                 var baseFont = parseFloat($('body').css('font-size')) || 16;
 
-                // Лівий край: на 10-15% (~13%) лівіше від правого краю логотипа / заголовка
-                var leftPx = Math.round(rootW * 0.28);
+                // Лівий край: у compact трохи ширше (+15% до площі), у compact_center за ~13% до кінця логотипа
+                var leftRatio = isCompactCenter ? 0.85 : 0.78;
+                var leftPx = Math.round(rootW * (isCompactCenter ? 0.24 : 0.21));
                 var logoEl = $start.find('.tv-title-logo')[0];
                 var titleEl = $start.find('.full-start-new__title')[0];
                 var brandRect = null;
@@ -11361,25 +11482,38 @@
                 if (brandRect && brandRect.width > 20) {
                     var relLeft = Math.max(0, brandRect.left - rootRect.left);
                     var effW = Math.min(brandRect.width, rootW * 0.44);
-                    leftPx = Math.round(relLeft + effW * 0.87);
+                    leftPx = Math.round(relLeft + effW * leftRatio);
                 }
-                leftPx = Math.max(Math.round(rootW * 0.14), Math.min(Math.round(rootW * 0.42), leftPx));
+                leftPx = Math.max(Math.round(rootW * 0.11), Math.min(Math.round(rootW * (isCompactCenter ? 0.39 : 0.36)), leftPx));
 
-                // Нижній край: одразу під рядом з оцінкою (.tv-card-meta) + запас на плавне згасання
-                var curBgEl = $activityRoot.find('.full-start__background')[0];
-                var bgTop = (curBgEl && curBgEl.getBoundingClientRect) ? curBgEl.getBoundingClientRect().top : (rootRect.top - baseFont * 5.5);
                 var metaEl = $start.find('.tv-card-meta')[0];
-                var heightPx = Math.round(winH * 0.58);
-                if (metaEl && metaEl.getBoundingClientRect) {
-                    var mr = metaEl.getBoundingClientRect();
-                    if (mr.bottom > bgTop + 100) {
-                        heightPx = Math.round((mr.bottom - bgTop) + baseFont * 3.6);
-                    }
-                }
-                heightPx = Math.max(Math.round(winH * 0.44), Math.min(Math.round(winH * 0.72), heightPx));
+                var metaBottom = (metaEl && metaEl.getBoundingClientRect) ? metaEl.getBoundingClientRect().bottom : (winH * 0.48);
 
-                rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
-                rootEl.style.setProperty('--tv-compact-bg-height', heightPx + 'px');
+                if (isCompactCenter) {
+                    // Варіант 2: відступ зверху під шапкою + центрування горизонту на рівні логотипа й оцінок
+                    var topViewportPx = Math.round(Math.max(baseFont * 3.8, winH * 0.08));
+                    var topCssPx = Math.round(topViewportPx - rootRect.top);
+                    var desiredBottom = Math.max(metaBottom + baseFont * 7.2, winH * 0.70);
+                    var centerHeightPx = Math.round(desiredBottom - topViewportPx);
+                    centerHeightPx = Math.max(Math.round(winH * 0.56), Math.min(Math.round(winH * 0.76), centerHeightPx));
+
+                    rootEl.style.setProperty('--tv-compact-bg-top', topCssPx + 'px');
+                    rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
+                    rootEl.style.setProperty('--tv-compact-bg-height', centerHeightPx + 'px');
+                } else {
+                    // Варіант 1: збільшений (+15%), щоб видима частина впевнено діставала під ряд оцінок
+                    var curBgEl = $activityRoot.find('.full-start__background')[0];
+                    var bgTop = (curBgEl && curBgEl.getBoundingClientRect) ? curBgEl.getBoundingClientRect().top : (rootRect.top - baseFont * 5.5);
+                    var heightPx = Math.round(winH * 0.68);
+                    if (metaBottom > bgTop + 100) {
+                        heightPx = Math.round(((metaBottom - bgTop) + baseFont * 5.2) * 1.15);
+                    }
+                    heightPx = Math.max(Math.round(winH * 0.56), Math.min(Math.round(winH * 0.80), heightPx));
+
+                    rootEl.style.setProperty('--tv-compact-bg-left', leftPx + 'px');
+                    rootEl.style.setProperty('--tv-compact-bg-height', heightPx + 'px');
+                }
+
                 if (bgTrailer && typeof bgTrailer.resize === 'function') bgTrailer.resize();
             } catch (errBounds) {}
         }
@@ -19598,7 +19732,8 @@
                 type: 'select',
                 values: {
                     full: t('tv_card_bg_full'),
-                    compact: t('tv_card_bg_compact')
+                    compact: t('tv_card_bg_compact'),
+                    compact_center: t('tv_card_bg_compact_center')
                 },
                 'default': 'full'
             },
@@ -19921,14 +20056,23 @@
             '.tv-bg-trailer.tv-bg-trailer--paused{opacity:0 !important}' +
             '.tv-bg-trailer__wrap{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none}' +
             '.tv-bg-trailer__wrap iframe{position:absolute;left:50%;top:50%;border:0;display:block;pointer-events:none;-webkit-transform-origin:center center;transform-origin:center center}' +
+            /* Посилене вертикальне згасання для трейлера зверху й знизу — приховує бортики та чорні смуги (21:9 / 2.39:1) */
+            '.tv-bg-trailer:after{content:\'\';position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;pointer-events:none;-webkit-transform:translateZ(0);transform:translateZ(0);background:-webkit-linear-gradient(top,#111214 0%,#111214 6%,rgba(17,18,20,.90) 13%,rgba(17,18,20,.54) 20%,rgba(17,18,20,.18) 28%,rgba(17,18,20,0) 35%,rgba(17,18,20,0) 53%,rgba(17,18,20,.22) 63%,rgba(17,18,20,.58) 73%,rgba(17,18,20,.88) 82%,rgba(17,18,20,.98) 89%,#111214 94%,#111214 100%);background:linear-gradient(180deg,#111214 0%,#111214 6%,rgba(17,18,20,.90) 13%,rgba(17,18,20,.54) 20%,rgba(17,18,20,.18) 28%,rgba(17,18,20,0) 35%,rgba(17,18,20,0) 53%,rgba(17,18,20,.22) 63%,rgba(17,18,20,.58) 73%,rgba(17,18,20,.88) 82%,rgba(17,18,20,.98) 89%,#111214 94%,#111214 100%)}' +
 
             /* Компактний режим фону та трейлера у правому верхньому куті з безшовним згасанням країв */
-            '.tv-card-bg--compact .full-start__background.tv-card__background{left:var(--tv-compact-bg-left,28%) !important;width:calc(100% - var(--tv-compact-bg-left,28%)) !important;height:var(--tv-compact-bg-height,58vh) !important;object-position:center 20%}' +
-            '.tv-card-bg--compact .tv-bg-trailer{left:var(--tv-compact-bg-left,28%);width:calc(100% - var(--tv-compact-bg-left,28%));height:var(--tv-compact-bg-height,58vh)}' +
-            '.tv-card-bg--compact .tv-card__scrim{left:calc(var(--tv-compact-bg-left,28%) - 2px);top:-5.5em;width:calc(100% - var(--tv-compact-bg-left,28%) + 4px);height:calc(var(--tv-compact-bg-height,58vh) + 4px)}' +
-            '.tv-card-bg--compact .tv-card__scrim-x{background:-webkit-linear-gradient(left,#111214 0%,rgba(17,18,20,.98) 4%,rgba(17,18,20,.82) 14%,rgba(17,18,20,.46) 28%,rgba(17,18,20,.16) 44%,rgba(17,18,20,0) 64%);background:linear-gradient(90deg,#111214 0%,rgba(17,18,20,.98) 4%,rgba(17,18,20,.82) 14%,rgba(17,18,20,.46) 28%,rgba(17,18,20,.16) 44%,rgba(17,18,20,0) 64%)}' +
-            '.tv-card-bg--compact .tv-card__scrim-y{background:-webkit-linear-gradient(top,rgba(17,18,20,.42) 0%,rgba(17,18,20,0) 18%,rgba(17,18,20,0) 48%,rgba(17,18,20,.32) 66%,rgba(17,18,20,.76) 82%,rgba(17,18,20,.96) 93%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.42) 0%,rgba(17,18,20,0) 18%,rgba(17,18,20,0) 48%,rgba(17,18,20,.32) 66%,rgba(17,18,20,.76) 82%,rgba(17,18,20,.96) 93%,#111214 100%)}' +
-            '.tv-card-bg--compact .tv-card__scrim-corner{display:block;background:-webkit-radial-gradient(0% 100%,ellipse,rgba(17,18,20,1) 0%,rgba(17,18,20,.75) 36%,rgba(17,18,20,.25) 62%,rgba(17,18,20,0) 84%);background:radial-gradient(ellipse 62% 62% at 0% 100%,#111214 0%,rgba(17,18,20,.75) 36%,rgba(17,18,20,.25) 62%,rgba(17,18,20,0) 84%)}' +
+            '.tv-card-bg--compact .full-start__background.tv-card__background{left:var(--tv-compact-bg-left,22%) !important;width:calc(100% - var(--tv-compact-bg-left,22%)) !important;height:var(--tv-compact-bg-height,68vh) !important;object-position:center 22%}' +
+            '.tv-card-bg--compact .tv-bg-trailer{left:var(--tv-compact-bg-left,22%);width:calc(100% - var(--tv-compact-bg-left,22%));height:var(--tv-compact-bg-height,68vh)}' +
+            '.tv-card-bg--compact .tv-card__scrim{left:calc(var(--tv-compact-bg-left,22%) - 2px);top:-5.5em;width:calc(100% - var(--tv-compact-bg-left,22%) + 4px);height:calc(var(--tv-compact-bg-height,68vh) + 4px)}' +
+            '.tv-card-bg--compact .tv-card__scrim-x{background:-webkit-linear-gradient(left,#111214 0%,rgba(17,18,20,.98) 4%,rgba(17,18,20,.80) 13%,rgba(17,18,20,.42) 26%,rgba(17,18,20,.14) 42%,rgba(17,18,20,0) 60%);background:linear-gradient(90deg,#111214 0%,rgba(17,18,20,.98) 4%,rgba(17,18,20,.80) 13%,rgba(17,18,20,.42) 26%,rgba(17,18,20,.14) 42%,rgba(17,18,20,0) 60%)}' +
+            '.tv-card-bg--compact .tv-card__scrim-y{background:-webkit-linear-gradient(top,rgba(17,18,20,.40) 0%,rgba(17,18,20,0) 16%,rgba(17,18,20,0) 56%,rgba(17,18,20,.30) 72%,rgba(17,18,20,.76) 85%,rgba(17,18,20,.96) 94%,#111214 100%);background:linear-gradient(180deg,rgba(17,18,20,.40) 0%,rgba(17,18,20,0) 16%,rgba(17,18,20,0) 56%,rgba(17,18,20,.30) 72%,rgba(17,18,20,.76) 85%,rgba(17,18,20,.96) 94%,#111214 100%)}' +
+            '.tv-card-bg--compact .tv-card__scrim-corner{display:block;background:-webkit-radial-gradient(0% 100%,ellipse,rgba(17,18,20,1) 0%,rgba(17,18,20,.72) 34%,rgba(17,18,20,.22) 58%,rgba(17,18,20,0) 80%);background:radial-gradient(ellipse 58% 58% at 0% 100%,#111214 0%,rgba(17,18,20,.72) 34%,rgba(17,18,20,.22) 58%,rgba(17,18,20,0) 80%)}' +
+
+            /* Варіант 2: компактний із відступом зверху та вертикальним центруванням горизонту */
+            '.tv-card-bg--compact-center .full-start__background.tv-card__background{top:var(--tv-compact-bg-top,-1em) !important;left:var(--tv-compact-bg-left,24%) !important;width:calc(100% - var(--tv-compact-bg-left,24%)) !important;height:var(--tv-compact-bg-height,64vh) !important;object-position:center center}' +
+            '.tv-card-bg--compact-center .tv-bg-trailer{top:var(--tv-compact-bg-top,-1em);left:var(--tv-compact-bg-left,24%);width:calc(100% - var(--tv-compact-bg-left,24%));height:var(--tv-compact-bg-height,64vh)}' +
+            '.tv-card-bg--compact-center .tv-card__scrim{top:calc(var(--tv-compact-bg-top,-1em) - 2px);left:calc(var(--tv-compact-bg-left,24%) - 2px);width:calc(100% - var(--tv-compact-bg-left,24%) + 4px);height:calc(var(--tv-compact-bg-height,64vh) + 4px)}' +
+            '.tv-card-bg--compact-center .tv-card__scrim-y{background:-webkit-linear-gradient(top,#111214 0%,rgba(17,18,20,.96) 5%,rgba(17,18,20,.70) 15%,rgba(17,18,20,.24) 27%,rgba(17,18,20,0) 40%,rgba(17,18,20,0) 60%,rgba(17,18,20,.32) 74%,rgba(17,18,20,.78) 87%,rgba(17,18,20,.97) 95%,#111214 100%);background:linear-gradient(180deg,#111214 0%,rgba(17,18,20,.96) 5%,rgba(17,18,20,.70) 15%,rgba(17,18,20,.24) 27%,rgba(17,18,20,0) 40%,rgba(17,18,20,0) 60%,rgba(17,18,20,.32) 74%,rgba(17,18,20,.78) 87%,rgba(17,18,20,.97) 95%,#111214 100%)}' +
+            '.tv-card-bg--compact-center .tv-card__scrim-corner{display:block;background:radial-gradient(ellipse 56% 52% at 0% 100%,#111214 0%,rgba(17,18,20,.72) 34%,rgba(17,18,20,0) 76%),radial-gradient(ellipse 52% 46% at 0% 0%,#111214 0%,rgba(17,18,20,.68) 32%,rgba(17,18,20,0) 74%)}' +
 
             /* --- Hero Layout (Netflix Card — Figma 181:3460) --- */
             '.full-start-new.tv-card{position:relative;z-index:2;padding:0;margin-bottom:.6em}' +
@@ -20016,8 +20160,7 @@
 
             /* --- Series Choice Shelf (Figma 181:3460 + Main Screen 16:9 Wide Style) --- */
             '.tv-series-choice{padding:0 3.2em 2.4em 3.2em;position:relative;z-index:2}' +
-            '.tv-series-choice__header{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;gap:.8em;margin-top:1.1em;margin-bottom:0;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
-            '.tv-series-choice__cards.hide+.tv-series-choice__header{margin-top:0}' +
+            '.tv-series-choice__header{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;justify-content:space-between;gap:.8em;margin-bottom:1.25em;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
             '.tv-series-choice__left{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.65em;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
             '.tv-series-choice__right{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;gap:.55em;margin-left:auto;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
             '.tv-series-choice__title{font-size:1.38em;font-weight:700;color:#fff;letter-spacing:-.01em;margin-right:.45em}' +
@@ -20268,7 +20411,7 @@
             '.tv-series-choice__cards .scroll__content{padding:.4em 1.2em}' +
             '.tv-ep-card{width:14.2em}' +
             '.full-start-new.tv-card .full-start-new__body{height:auto;min-height:0;padding:4.6em 1.2em 1.8em 1.2em}' +
-            '.tv-card-bg--compact .full-start__background.tv-card__background,.tv-card-bg--compact .tv-bg-trailer,.tv-card-bg--compact .tv-card__scrim{left:0 !important;width:100% !important;height:55vh !important}' +
+            '.tv-card-bg--compact .full-start__background.tv-card__background,.tv-card-bg--compact .tv-bg-trailer,.tv-card-bg--compact .tv-card__scrim,.tv-card-bg--compact-center .full-start__background.tv-card__background,.tv-card-bg--compact-center .tv-bg-trailer,.tv-card-bg--compact-center .tv-card__scrim{top:-5.5em !important;left:0 !important;width:100% !important;height:55vh !important}' +
             '.full-start-new.tv-card .full-start-new__title{font-size:2.3em}' +
             '.full-start-new.tv-card .tv-hero__columns{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:start;-webkit-align-items:flex-start;align-items:flex-start;gap:1.5em}' +
             '.tv-hero__left{padding-right:0;width:100%;max-width:100%}' +
